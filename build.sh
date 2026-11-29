@@ -3,14 +3,14 @@
 set -e
 
 VERSION=11
-MINOR=3
-PATCH=0
-EXTRAVERSION=""
-COMMIT="(#694 #695)
+MINOR=4
+PATCH=
+EXTRAVERSION="rc1"
+COMMIT="(#697 #698)
 
 "
 
-BRANCH="main"
+BRANCH="dev"
 
 if [[ -z $PATCH ]]; then
     PATCH=""
