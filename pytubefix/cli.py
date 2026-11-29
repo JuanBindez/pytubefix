@@ -165,6 +165,7 @@ class ProgressBar:
         self.enabled = enabled
         self.prefix = ""
         self.label = ""
+        self.suffix = ""
         self._active = False
         self._dirty = False
         self._latest = None
@@ -187,7 +188,7 @@ class ProgressBar:
         total = int(getattr(stream, "filesize", 0) or 0)
         finished = total > 0 and bytes_remaining <= 0
         now = time.monotonic()
-        key = (getattr(stream, "itag", None), self.prefix, self.label)
+        key = (getattr(stream, "itag", None), self.prefix, self.label, self.suffix)
 
         if key != self._key:
             self._key, self._t0, self._last = key, now, 0.0
@@ -207,8 +208,10 @@ class ProgressBar:
         full, empty, arrow = self._glyphs()
         speed = max(done, 0) / max(now - self._t0, 1e-6)
         columns = shutil.get_terminal_size((80, 24)).columns
-        name_width = max(8, min(30, columns // 3))
-        name = (self.prefix + self.label)[:name_width].ljust(name_width)
+        name_width = max(12, min(40, columns // 3))
+        room = max(name_width - len(self.prefix) - len(self.suffix), 0)
+        head = self.label if len(self.label) <= room else self.label[: max(room - 1, 0)] + "…"
+        name = (self.prefix + head + self.suffix)[:name_width].ljust(name_width)
 
         if total:
             frac = min(max(done / total, 0.0), 1.0)
@@ -395,6 +398,54 @@ def collection_dir(collection, kind):
 # Choosing streams and downloading
 # --------------------------------------------------------------------------
 
+def track_info(stream):
+    """(name, code, is_default) of an audio track, when the library exposes them."""
+    name = getattr(stream, "language", None) or getattr(stream, "audio_track_name", None) or ""
+    code = getattr(stream, "language_code", None) or ""
+    default = getattr(stream, "is_default_audio", None)
+
+    if default is None:
+        check = getattr(stream, "is_original_language", None)
+
+        if callable(check):
+            try:
+                default = bool(check())
+            except Exception:
+                default = None
+
+    return str(name), str(code), default
+
+
+def track_label(stream):
+    name, code, default = track_info(stream)
+    label = name or code
+
+    if label and default:
+        label += " (original)" if "original" not in label.lower() else ""
+
+    return label
+
+
+def pick_audio(candidates, args):
+    """Best audio stream. Prefers the original language track unless --audio-track is given."""
+    wanted = (getattr(args, "audio_track", None) or "").strip().lower()
+
+    if wanted:
+        matching = [s for s in candidates if wanted in " ".join(track_info(s)[:2]).lower()]
+
+        if not matching:
+            available = sorted({track_label(s) for s in candidates if track_label(s)}) or ["none"]
+            raise CliError(f"no audio track matches '{args.audio_track}' "
+                           f"(available: {', '.join(available)})")
+
+        candidates = matching
+    else:
+        originals = [s for s in candidates if track_info(s)[2]]
+        candidates = originals or candidates
+
+    return max(candidates, key=lambda s: (s.subtype == "mp4", abr_value(s)), default=None)
+
+
 def choose(yt, args):
     """Returns [stream] or [video_stream, audio_stream] (to be merged)."""
     streams = yt.streams
@@ -411,20 +462,12 @@ def choose(yt, args):
         fmt = args.audio_format or "mp4"
         audio = [s for s in streams.filter(progressive=False)
                  if getattr(s, "type", None) == "audio" and s.subtype == fmt]
-        best = max(audio, key=abr_value, default=None)
+        best = pick_audio(audio, args)
 
         if best is None:
             raise CliError(f"no {fmt} audio stream available (see: {PROG} streams URL)")
 
         return [best]
-
-    if args.resolution is None:
-        stream = streams.get_highest_resolution()
-
-        if stream is None:
-            raise CliError("no progressive stream available (try -r best)")
-
-        return [stream]
 
     progressive = list(streams.filter(progressive=True))
     video_only = [s for s in streams.filter(progressive=False)
@@ -433,9 +476,21 @@ def choose(yt, args):
     def quality(s):
         return (res_value(s), s.subtype == "mp4", fps_value(s))
 
-    if args.resolution == "best":
+    explicit = args.resolution is not None
+    wanted = args.resolution or "best"
+
+    if wanted == "best":
         best_v = max(video_only, key=quality, default=None)
         best_p = max(progressive, key=res_value, default=None)
+
+        if not explicit and not shutil.which("ffmpeg"):
+            # Default mode without ffmpeg: use a single-file stream if there is one.
+            if best_p is not None:
+                return [best_p]
+
+            raise CliError("YouTube only offers separate video and audio streams for this video, "
+                           "and ffmpeg (needed to merge them) was not found in PATH; "
+                           f"install ffmpeg, or use -a (audio only) or -i ITAG (see: {PROG} streams URL)")
 
         if best_v is None or (best_p is not None and res_value(best_p) >= res_value(best_v)):
             if best_p is None:
@@ -443,7 +498,7 @@ def choose(yt, args):
 
             return [best_p]
     else:
-        want = int(args.resolution)
+        want = int(wanted)
         same = [s for s in progressive if res_value(s) == want]
 
         if same:
@@ -458,7 +513,7 @@ def choose(yt, args):
 
     audio = [s for s in streams.filter(progressive=False)
              if getattr(s, "type", None) == "audio"]
-    best_a = max(audio, key=lambda s: (s.subtype == "mp4", abr_value(s)), default=None)
+    best_a = pick_audio(audio, args)
 
     if best_a is None:
         raise CliError("no audio stream to merge with")
@@ -527,8 +582,8 @@ def fetch(yt, args, log, out_dir, out_name, to_stdout):
         for i, stream in enumerate(plan):
             sub = os.path.join(work, str(i))
             os.makedirs(sub)
-            tag = f" [{'video' if i == 0 else 'audio'}]" if merging else ""
-            log.bar.label = f"{title}{tag}"
+            log.bar.label = title
+            log.bar.suffix = f" [{'video' if i == 0 else 'audio'}]" if merging else ""
             # A short name keeps long titles out of the work dir; the real path is returned.
             path = stream.download(output_path=sub, filename="media")
             log.bar.finish()
@@ -656,8 +711,14 @@ def cmd_download(args, parser, log):
 
 def cmd_streams(args, parser, log):
     yt = make_yt(args.url, args)
+    unique = {}
+
+    for stream in yt.streams:
+        key = (getattr(stream, "itag", None), getattr(stream, "mime_type", None), track_info(stream)[:2])
+        unique.setdefault(key, stream)
+
     streams = sorted(
-        yt.streams,
+        unique.values(),
         key=lambda s: (getattr(s, "type", "") != "video", -res_value(s), -abr_value(s), -fps_value(s)),
     )
 
@@ -672,6 +733,8 @@ def cmd_streams(args, parser, log):
         except Exception:
             return "-"
 
+    has_tracks = any(track_label(s) for s in streams)
+
     rows = [
         (
             val(s, "itag"),
@@ -683,12 +746,13 @@ def cmd_streams(args, parser, log):
             val(s, "audio_codec"),
             size(s),
             "yes" if getattr(s, "is_progressive", False) else "no",
-        )
+        ) + ((track_label(s) or "-",) if has_tracks else ())
         for s in streams
     ]
 
     if sys.stdout.isatty():
-        table = [("ITAG", "TYPE", "QUALITY", "FPS", "MIME", "VCODEC", "ACODEC", "SIZE", "PROG")] + rows
+        header = ("ITAG", "TYPE", "QUALITY", "FPS", "MIME", "VCODEC", "ACODEC", "SIZE", "PROG")
+        table = [header + (("AUDIO TRACK",) if has_tracks else ())] + rows
         widths = [max(len(str(r[i])) for r in table) for i in range(len(table[0]))]
 
         for row in table:
@@ -824,9 +888,11 @@ def add_download_options(p, playlist_mode):
     pick.add_argument("-r", "--resolution", type=resolution_arg, metavar="RES",
                       help="720p, 1080p, ... or 'best'; above the progressive limit, "
                            "video and audio are merged with ffmpeg "
-                           "(default: highest progressive stream)")
+                           "(default: best available)")
     p.add_argument("--audio-format", metavar="EXT",
                    help="audio container, e.g. mp4 or webm (implies -a)")
+    p.add_argument("--audio-track", metavar="LANG",
+                   help="audio language, e.g. portuguese or pt (default: the original track)")
     p.add_argument("-o", "--output", metavar="PATH",
                    help="output file or directory ('-' for stdout); playlists default "
                         "to a directory named after the playlist")
