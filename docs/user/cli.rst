@@ -47,12 +47,19 @@ To list all options, or to see the version:
 Downloading videos
 ------------------
 
-By default the highest resolution *progressive* stream (video and audio in a
-single file) is downloaded to the current directory:
+By default the best quality available is downloaded to the current directory:
 
 .. code:: bash
 
     $ pytubefix https://www.youtube.com/watch?v=2lAe1cqCOXo
+
+YouTube now offers many videos only as separate video and audio streams (no
+*progressive* stream, which has both in a single file). In that case the two
+streams are downloaded and merged with ``ffmpeg``, which must be installed and
+in your ``PATH``. If a progressive stream exists and is as good as the
+others, it is used and ffmpeg is not needed. Without ffmpeg, the command falls
+back to a progressive stream when there is one, and otherwise fails with an
+error that suggests ``-a`` (audio only) or ``-i ITAG``.
 
 Nothing is printed on success. If the file already exists, the command fails
 with an error; use ``-f`` to overwrite it, or ``-s`` to skip it silently.
@@ -70,10 +77,9 @@ To download a specific stream, use its itag (see ``pytubefix streams``):
 
     $ pytubefix -i 22 https://www.youtube.com/watch?v=2lAe1cqCOXo
 
-To choose a resolution, use ``-r``. When the resolution is only available as
-separate video and audio streams, they are downloaded and merged with
-``ffmpeg``, which must be installed and in your ``PATH``. ``-r best`` picks
-the highest quality available:
+To choose a resolution, use ``-r``. A progressive stream with that resolution
+is used when it exists; otherwise video and audio are merged with ``ffmpeg``.
+``-r best`` is the default and picks the highest quality available:
 
 .. code:: bash
 
@@ -93,10 +99,12 @@ Options for ``download`` and ``playlist``:
      - Download the best audio stream.
    * - ``--audio-format EXT``
      - Audio container, for example ``mp4`` or ``webm`` (implies ``-a``).
+   * - ``--audio-track LANG``
+     - Audio language, for example ``portuguese`` or ``pt``. Default: the original track.
    * - ``-i N``, ``--itag N``
      - Download the stream with this itag.
    * - ``-r RES``, ``--resolution RES``
-     - ``720p``, ``1080p``, ... or ``best``. Merges video and audio with ffmpeg when needed.
+     - ``720p``, ``1080p``, ... or ``best`` (the default). Merges video and audio with ffmpeg when needed.
    * - ``-o PATH``, ``--output PATH``
      - Output file or directory. ``-`` writes to stdout.
    * - ``-f``, ``--force``
@@ -115,6 +123,20 @@ Options for ``download`` and ``playlist``:
      - Suppress warnings and the progress bar.
 
 ``-a``, ``-i`` and ``-r`` are mutually exclusive, as are ``-f`` and ``-s``.
+
+Audio languages
+---------------
+
+Some videos have several audio tracks (the original and automatic dubs). By
+default pytubefix uses the **original** track. ``pytubefix streams`` lists every
+track in an ``AUDIO TRACK`` column, and ``--audio-track`` picks another one:
+
+.. code:: bash
+
+    $ pytubefix --audio-track english https://www.youtube.com/watch?v=2lAe1cqCOXo
+    $ pytubefix -a --audio-track pt https://www.youtube.com/watch?v=2lAe1cqCOXo
+
+If no track matches, the error lists the available ones.
 
 Choosing the output
 -------------------
