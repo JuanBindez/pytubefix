@@ -5,9 +5,10 @@ set -e
 VERSION=11
 MINOR=4
 PATCH=
-EXTRAVERSION="rc1"
+EXTRAVERSION="-rc2"
 COMMIT="(#697 #698)
 
+fix: display the latest RC tag regardless of base version
 "
 
 BRANCH="dev"
