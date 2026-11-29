@@ -1,0 +1,2084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>pytubefix — Download YouTube videos with Python</title>
+
+<meta name="description" content="A modern Python library and CLI for downloading YouTube videos, audio, playlists, channels, captions and search.">
+
+<meta name="theme-color" content="#ffffff">
+
+<link rel="icon" href="images/pytubefix_logo.svg" type="image/svg+xml">
+
+<style>
+:root {
+    color-scheme: light;
+    --blue: #db1111ec;
+    --blue-dark: #ff0808;
+    --cyan: #0ea5e9;
+    --ink: #101828;
+    --text: #475467;
+    --muted: #667085;
+    --border: #eaecf0;
+    --surface: #f8fafc;
+    --white: #ffffff;
+    --terminal: #111827;
+    --radius: 14px;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 90px;
+}
+
+body {
+    margin: 0;
+    background: var(--white);
+    color: var(--ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+button {
+    font: inherit;
+    cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible {
+    outline: 3px solid rgba(37,99,235,.3);
+    outline-offset: 3px;
+}
+
+.container {
+    width: min(1160px, calc(100% - 48px));
+    margin: auto;
+}
+
+/* NAVIGATION */
+
+header {
+    height: 76px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(255,255,255,.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+}
+
+.nav {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 49px;
+    font-weight: 750;
+    letter-spacing: -.6px;
+}
+
+.brand img {
+    width: 220px;
+    height: auto;
+    display: block;
+}
+
+.nav-links {
+    display: flex;
+    align-items: center;
+    gap: 30px;
+}
+
+.nav-links a {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    transition: color .2s;
+}
+
+.nav-links a:hover {
+    color: var(--blue);
+}
+
+.nav-github {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 15px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--ink) !important;
+    background: white;
+}
+
+.nav-github:hover {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+}
+
+/* HERO */
+
+.hero {
+    position: relative;
+    overflow: hidden;
+    padding: 105px 0 100px;
+    background:
+        radial-gradient(circle at 85% 35%, rgba(37,99,235,.07), transparent 35%),
+        linear-gradient(180deg, #fff 0%, #f9fbff 100%);
+}
+
+.hero::before {
+    content: "";
+    position: absolute;
+    width: 520px;
+    height: 520px;
+    right: -220px;
+    top: -250px;
+    border: 1px solid rgba(37,99,235,.08);
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+.hero-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 65px;
+    position: relative;
+}
+
+.hero-content {
+    max-width: 550px;
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 12px;
+    border: 1px solid #dbeafe;
+    border-radius: 100px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    margin-bottom: 27px;
+}
+
+.badge-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #3b82f6;
+}
+
+.hero h1 {
+    font-size: clamp(43px, 5.2vw, 64px);
+    letter-spacing: -3.5px;
+    line-height: 1.08;
+    font-weight: 800;
+    margin: 0 0 24px;
+}
+
+.hero h1 span {
+    color: var(--blue);
+}
+
+.hero-description {
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.8;
+    max-width: 490px;
+    margin: 0 0 32px;
+}
+
+.install-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: 430px;
+    padding: 8px 9px 8px 16px;
+    background: white;
+    border: 1px solid #d0d5dd;
+    border-radius: 10px;
+    box-shadow: 0 3px 10px rgba(16,24,40,.04);
+}
+
+.install-command {
+    font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #344054;
+    white-space: nowrap;
+}
+
+.install-command span {
+    color: #16a34a;
+}
+
+.copy-install {
+    border: 0;
+    background: var(--blue);
+    color: white;
+    border-radius: 7px;
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.copy-install:hover {
+    background: var(--blue-dark);
+}
+
+.hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-top: 23px;
+    flex-wrap: wrap;
+}
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 12px 19px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    transition: all .2s;
+}
+
+.btn-primary {
+    color: white;
+    background: var(--blue);
+    box-shadow: 0 4px 12px rgba(37,99,235,.17);
+}
+
+.btn-primary:hover {
+    background: var(--blue-dark);
+    transform: translateY(-2px);
+}
+
+.btn-secondary {
+    color: #344054;
+    background: white;
+    border: 1px solid #d0d5dd;
+}
+
+.btn-secondary:hover {
+    border-color: #98a2b3;
+    transform: translateY(-2px);
+}
+
+/* HERO CODE WINDOW */
+
+.hero-terminal {
+    background: var(--terminal);
+    border: 1px solid #293548;
+    border-radius: 15px;
+    overflow: hidden;
+    box-shadow: 0 25px 65px rgba(15,23,42,.15);
+    transform: rotate(.5deg);
+}
+
+.terminal-header {
+    height: 47px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 17px;
+    background: #1b2535;
+    border-bottom: 1px solid #293548;
+}
+
+.dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+
+.dot.red { background: #ff5f57; }
+.dot.yellow { background: #febc2e; }
+.dot.green { background: #28c840; }
+
+.terminal-title {
+    margin-left: 10px;
+    color: #94a3b8;
+    font: 11px ui-monospace, monospace;
+}
+
+.terminal-body {
+    padding: 26px 25px 30px;
+    min-height: 315px;
+    color: #d1d5db;
+    font: 12px/2.1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.code-comment { color: #64748b; }
+.code-green { color: #86efac; }
+.code-blue { color: #93c5fd; }
+.code-purple { color: #c4b5fd; }
+.code-orange { color: #fdba74; }
+
+.terminal-footer {
+    padding: 13px 20px;
+    background: #172033;
+    border-top: 1px solid #293548;
+    color: #94a3b8;
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+}
+
+.status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.status::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    background: #22c55e;
+    border-radius: 50%;
+}
+
+/* TECHNOLOGY STRIP */
+
+.tech-strip {
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: white;
+}
+
+.tech-content {
+    min-height: 100px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 25px;
+}
+
+.tech-label {
+    color: #98a2b3;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+.tech-items {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 35px;
+}
+
+.tech-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #475467;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.tech-icon {
+    width: 29px;
+    height: 29px;
+    display: grid;
+    place-items: center;
+    background: #f1f5f9;
+    border-radius: 7px;
+    color: var(--blue);
+    font-size: 12px;
+}
+
+/* GENERAL SECTIONS */
+
+section {
+    padding: 100px 0;
+}
+
+.section-heading {
+    max-width: 620px;
+    margin-bottom: 45px;
+}
+
+.section-label {
+    display: block;
+    color: var(--blue);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+}
+
+.section-heading h2 {
+    margin: 0 0 15px;
+    font-size: clamp(31px, 4vw, 43px);
+    line-height: 1.18;
+    letter-spacing: -1.8px;
+}
+
+.section-heading p {
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.8;
+    margin: 0;
+}
+
+/* FEATURES - BENTO */
+
+.features-section {
+    background: #f8fafc;
+    border-top: 1px solid #f1f5f9;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.bento {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+}
+
+.feature {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 27px;
+    min-height: 205px;
+    transition: .25s;
+}
+
+.feature:hover {
+    border-color: #bfdbfe;
+    box-shadow: 0 12px 30px rgba(15,23,42,.055);
+    transform: translateY(-3px);
+}
+
+.feature.wide {
+    grid-column: span 2;
+}
+
+.feature-icon {
+    width: 43px;
+    height: 43px;
+    display: grid;
+    place-items: center;
+    background: #eff6ff;
+    color: var(--blue);
+    border-radius: 11px;
+    font-size: 19px;
+    margin-bottom: 21px;
+}
+
+.feature h3 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    letter-spacing: -.3px;
+}
+
+.feature p {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.8;
+    margin: 0;
+}
+
+/* QUICKSTART */
+
+.quickstart {
+    background: white;
+}
+
+.quick-layout {
+    display: grid;
+    grid-template-columns: 290px 1fr;
+    gap: 65px;
+    align-items: start;
+}
+
+.quick-intro h2 {
+    font-size: 36px;
+    letter-spacing: -1.5px;
+    line-height: 1.2;
+    margin: 0 0 17px;
+}
+
+.quick-intro p {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.85;
+}
+
+.quick-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 30px;
+    padding: 15px;
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+    background: #eff6ff;
+    color: #1e40af;
+    font-size: 12px;
+}
+
+.quick-note strong {
+    display: block;
+    margin-bottom: 3px;
+}
+
+.code-area {
+    min-width: 0;
+}
+
+.tabs {
+    display: flex;
+    gap: 7px;
+    margin-bottom: 15px;
+    border-bottom: 1px solid var(--border);
+}
+
+.tabs button {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    padding: 11px 17px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 650;
+    margin-bottom: -1px;
+}
+
+.tabs button.on {
+    color: var(--blue);
+    border-bottom-color: var(--blue);
+}
+
+.panel {
+    display: none;
+}
+
+.panel.on {
+    display: block;
+}
+
+/* CODE WINDOWS */
+
+.code-window {
+    background: var(--terminal);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 12px 35px rgba(15,23,42,.09);
+}
+
+.code-window-header {
+    height: 44px;
+    padding: 0 15px;
+    display: flex;
+    align-items: center;
+    background: #1b2535;
+    border-bottom: 1px solid #293548;
+    gap: 7px;
+}
+
+.code-window-header span {
+    margin-left: 9px;
+    color: #94a3b8;
+    font: 11px ui-monospace, monospace;
+}
+
+.code-window-header button {
+    margin-left: auto;
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 11px;
+}
+
+.code-window pre {
+    margin: 0;
+    padding: 27px 24px;
+    overflow-x: auto;
+    color: #e2e8f0;
+    font: 13px/2 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.k { color: #ff7b72; }
+.s { color: #a5d6ff; }
+.c { color: #8b949e; font-style: italic; }
+.f { color: #d2a8ff; }
+.n { color: #79c0ff; }
+.p { color: #7ee787; user-select: none; }
+.o { color: #ffa657; }
+.g { color: #3fb950; }
+.d { color: #6e7681; }
+
+/* CLI */
+
+.cli-section {
+    background: #f8fafc;
+    border-top: 1px solid #f1f5f9;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.cli-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 25px;
+    margin-bottom: 38px;
+}
+
+.cli-heading .section-heading {
+    margin: 0;
+}
+
+.cli-description {
+    max-width: 320px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.8;
+}
+
+.cli-grid {
+    display: grid;
+    grid-template-columns: 1.15fr .85fr;
+    gap: 20px;
+    align-items: stretch;
+}
+
+.cli-grid .code-window {
+    height: 100%;
+}
+
+.cli-grid pre {
+    font-size: 11.5px;
+    line-height: 2;
+    min-height: 350px;
+}
+
+/* RELEASES */
+
+.release-section {
+    background: white;
+}
+
+.release-panel {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+}
+
+.release-card {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 27px;
+    background: white;
+}
+
+.release-card.primary {
+    background: #f8faff;
+    border-color: #dbeafe;
+}
+
+.release-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.release-label {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+.release-pill {
+    background: #dcfce7;
+    color: #15803d;
+    padding: 4px 9px;
+    border-radius: 100px;
+    font-size: 10px;
+    font-weight: 750;
+}
+
+.release-version {
+    font-size: 39px;
+    font-weight: 800;
+    letter-spacing: -1.5px;
+    margin: 13px 0;
+    color: var(--ink);
+}
+
+.release-card code {
+    display: block;
+    padding: 11px 13px;
+    border-radius: 8px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #344054;
+    font: 12px ui-monospace, monospace;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.release-links {
+    margin-top: 15px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.release-links a {
+    color: var(--blue);
+    font-weight: 650;
+}
+
+.release-note {
+    margin-top: 18px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+/* COMMUNITY CTA */
+
+.community {
+    padding: 75px 0;
+    background: #eff6ff;
+    border-top: 1px solid #dbeafe;
+}
+
+.community-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 35px;
+}
+
+.community h2 {
+    margin: 0 0 8px;
+    font-size: 30px;
+    letter-spacing: -1px;
+}
+
+.community p {
+    margin: 0;
+    color: #64748b;
+    font-size: 14px;
+}
+
+.community-actions {
+    display: flex;
+    gap: 11px;
+    flex-wrap: wrap;
+}
+
+/* FOOTER */
+
+footer {
+    background: #101828;
+    color: #98a2b3;
+    padding: 60px 0 25px;
+}
+
+.footer-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1fr;
+    gap: 40px;
+}
+
+.footer-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    color: white;
+    font-size: 19px;
+    font-weight: 750;
+}
+
+.footer-brand img {
+    width: 220px;
+    height: auto;
+    display: block;
+}
+
+.footer-about {
+    max-width: 290px;
+    font-size: 13px;
+    line-height: 1.8;
+    margin-top: 17px;
+}
+
+.footer-column h4 {
+    color: white;
+    font-size: 11px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    margin: 0 0 17px;
+}
+
+.footer-column a {
+    display: block;
+    margin: 10px 0;
+    color: #98a2b3;
+    font-size: 13px;
+    transition: color .2s;
+}
+
+.footer-column a:hover {
+    color: white;
+}
+
+.footer-bottom {
+    margin-top: 45px;
+    padding-top: 22px;
+    border-top: 1px solid #263449;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 12px;
+    color: #667085;
+}
+
+/* RESPONSIVE */
+
+@media(max-width: 900px) {
+    .hero-grid {
+        gap: 35px;
+    }
+
+    .hero h1 {
+        font-size: 48px;
+    }
+
+    .quick-layout {
+        grid-template-columns: 220px 1fr;
+        gap: 35px;
+    }
+
+    .tech-content {
+        padding: 20px 0;
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .tech-items {
+        justify-content: flex-start;
+        gap: 20px;
+    }
+}
+
+@media(max-width: 700px) {
+    header {
+        height: auto;
+    }
+
+    .nav {
+        min-height: 68px;
+        flex-wrap: wrap;
+        padding: 12px 0;
+        gap: 12px;
+    }
+
+    .nav-links {
+        width: 100%;
+        justify-content: center;
+        gap: 17px;
+        overflow-x: auto;
+        white-space: nowrap;
+        padding-bottom: 4px;
+    }
+
+    .nav-links a {
+        font-size: 11px;
+    }
+
+    .hero {
+        padding: 65px 0;
+    }
+
+    .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 48px;
+    }
+
+    .hero-content {
+        max-width: 100%;
+    }
+
+    .hero h1 {
+        font-size: clamp(42px, 10vw, 56px);
+    }
+
+    .hero-terminal {
+        transform: none;
+    }
+
+    .bento {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .feature.wide {
+        grid-column: span 2;
+    }
+
+    .quick-layout {
+        grid-template-columns: 1fr;
+        gap: 30px;
+    }
+
+    .quick-intro {
+        max-width: 520px;
+    }
+
+    .cli-heading {
+        display: block;
+    }
+
+    .cli-description {
+        margin-top: 18px;
+    }
+
+    .cli-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .release-panel {
+        grid-template-columns: 1fr;
+    }
+
+    .community-inner {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .footer-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    section {
+        padding: 75px 0;
+    }
+}
+
+@media(max-width: 430px) {
+    .container {
+        width: calc(100% - 36px);
+    }
+
+    .nav-links {
+        gap: 13px;
+    }
+
+    .nav-github {
+        padding: 6px 9px;
+    }
+
+    .hero h1 {
+        font-size: 42px;
+        letter-spacing: -2px;
+    }
+
+    .hero-description {
+        font-size: 15px;
+    }
+
+    .install-command {
+        font-size: 11px;
+    }
+
+    .hero-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .btn {
+        width: 100%;
+    }
+
+    .terminal-body {
+        padding: 20px 16px;
+        font-size: 10px;
+    }
+
+    .bento {
+        grid-template-columns: 1fr;
+    }
+
+    .feature.wide {
+        grid-column: auto;
+    }
+
+    .code-window pre {
+        padding: 20px 15px;
+        font-size: 11px;
+    }
+
+    .footer-grid {
+        gap: 30px 20px;
+    }
+
+    .community-actions {
+        width: 100%;
+        flex-direction: column;
+    }
+}
+
+@media(prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<!-- NAVIGATION -->
+
+<header>
+<div class="container nav">
+
+    <a class="brand" href="#">
+        <img src="images/pytubefix_logo.svg" alt="pytubefix">
+    </a>
+
+    <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#cli">CLI</a>
+        <a href="#releases">Releases</a>
+        <a href="https://pytubefix.readthedocs.io">Docs</a>
+        <a class="nav-github" href="https://github.com/JuanBindez/pytubefix">
+            GitHub ↗
+        </a>
+    </nav>
+
+</div>
+</header>
+
+<!-- HERO -->
+
+<section class="hero">
+<div class="container hero-grid">
+
+    <div class="hero-content">
+
+        <div class="badge">
+            <span class="badge-dot"></span>
+            Open source Python library
+        </div>
+
+        <h1>
+            YouTube downloads.<br>
+            <span>The Python way.</span>
+        </h1>
+
+        <p class="hero-description">
+            A powerful Python library and command line tool
+            for downloading videos, audio, playlists and more.
+            Simple to use. Built for developers.
+        </p>
+
+        <div class="install-box">
+            <div class="install-command">
+                <span>$</span> pip install pytubefix
+            </div>
+
+            <button class="copy-install" id="copy" type="button">
+                Copy
+            </button>
+        </div>
+
+        <div class="hero-actions">
+
+            <a class="btn btn-primary"
+               href="https://pytubefix.readthedocs.io">
+                Explore documentation →
+            </a>
+
+            <a class="btn btn-secondary"
+               href="https://github.com/JuanBindez/pytubefix">
+                View source code ↗
+            </a>
+
+        </div>
+
+    </div>
+
+    <!-- TERMINAL PREVIEW -->
+
+    <div class="hero-terminal">
+
+        <div class="terminal-header">
+            <span class="dot red"></span>
+            <span class="dot yellow"></span>
+            <span class="dot green"></span>
+            <span class="terminal-title">pytubefix — Python</span>
+        </div>
+
+        <div class="terminal-body">
+
+            <div class="code-comment"># Import pytubefix</div>
+
+            <div>
+                <span class="code-purple">from</span>
+                pytubefix
+                <span class="code-purple">import</span>
+                YouTube
+            </div>
+
+            <br>
+
+            <div class="code-comment"># Create a YouTube instance</div>
+
+            <div>
+                yt =
+                <span class="code-blue">YouTube</span>(url)
+            </div>
+
+            <br>
+
+            <div class="code-comment"># Get video information</div>
+
+            <div>
+                <span class="code-blue">print</span>(yt.title)
+            </div>
+
+            <br>
+
+            <div class="code-green">
+                "Building Python Projects"
+            </div>
+
+            <br>
+
+            <div class="code-comment"># Download highest resolution</div>
+
+            <div>
+                yt.streams.
+                <span class="code-blue">get_highest_resolution</span>()
+            </div>
+
+            <div>
+                &nbsp;&nbsp;&nbsp;.
+                <span class="code-blue">download</span>()
+            </div>
+
+            <br>
+
+            <div class="code-green">
+                ✓ Download completed
+            </div>
+
+        </div>
+
+        <div class="terminal-footer">
+            <span>Python 3</span>
+            <span class="status">Ready</span>
+        </div>
+
+    </div>
+
+</div>
+</section>
+
+<!-- TECHNOLOGY STRIP -->
+
+<div class="tech-strip">
+<div class="container tech-content">
+
+    <span class="tech-label">Built for developers</span>
+
+    <div class="tech-items">
+
+        <div class="tech-item">
+            <span class="tech-icon">Py</span>
+            Python 3
+        </div>
+
+        <div class="tech-item">
+            <span class="tech-icon">⌘</span>
+            Command line
+        </div>
+
+        <div class="tech-item">
+            <span class="tech-icon">A</span>
+            Async API
+        </div>
+
+        <div class="tech-item">
+            <span class="tech-icon">⚙</span>
+            OAuth
+        </div>
+
+        <div class="tech-item">
+            <span class="tech-icon">FF</span>
+            FFmpeg
+        </div>
+
+    </div>
+
+</div>
+</div>
+
+<!-- FEATURES -->
+
+<section id="features" class="features-section">
+<div class="container">
+
+    <div class="section-heading">
+
+        <span class="section-label">What you can do</span>
+
+        <h2>One library.<br>Multiple possibilities.</h2>
+
+        <p>
+            Everything you need to interact with YouTube content,
+            whether you're building a Python application or
+            working directly from your terminal.
+        </p>
+
+    </div>
+
+    <div class="bento">
+
+        <article class="feature wide">
+
+            <div class="feature-icon">▶</div>
+
+            <h3>Video and audio downloads</h3>
+
+            <p>
+                Access progressive and adaptive streams,
+                choose resolutions, download audio tracks
+                and merge streams with FFmpeg when needed.
+            </p>
+
+        </article>
+
+        <article class="feature">
+
+            <div class="feature-icon">☰</div>
+
+            <h3>Playlists and channels</h3>
+
+            <p>
+                Work with entire playlists and channels,
+                control download limits and manage collections.
+            </p>
+
+        </article>
+
+        <article class="feature">
+
+            <div class="feature-icon">⌕</div>
+
+            <h3>YouTube search</h3>
+
+            <p>
+                Search for videos and integrate results
+                directly into your download workflow.
+            </p>
+
+        </article>
+
+        <article class="feature">
+
+            <div class="feature-icon">✎</div>
+
+            <h3>Captions and subtitles</h3>
+
+            <p>
+                Retrieve available caption tracks
+                and export subtitles in SRT format.
+            </p>
+
+        </article>
+
+        <article class="feature">
+
+            <div class="feature-icon">♪</div>
+
+            <h3>Multiple audio languages</h3>
+
+            <p>
+                Select original audio or alternative
+                language tracks when available.
+            </p>
+
+        </article>
+
+        <article class="feature wide">
+
+            <div class="feature-icon">⌘</div>
+
+            <h3>Powerful command line interface</h3>
+
+            <p>
+                Use pytubefix directly from your terminal.
+                Supports commands, options, pipelines,
+                standard output, error handling and exit codes.
+            </p>
+
+        </article>
+
+        <article class="feature">
+
+            <div class="feature-icon">⚙</div>
+
+            <h3>Async and OAuth</h3>
+
+            <p>
+                An asynchronous API and OAuth support
+                for compatible restricted-content workflows.
+            </p>
+
+        </article>
+
+    </div>
+
+</div>
+</section>
+
+<!-- QUICKSTART -->
+
+<section id="quickstart" class="quickstart">
+<div class="container">
+
+    <div class="quick-layout">
+
+        <div class="quick-intro">
+
+            <span class="section-label">Get started</span>
+
+            <h2>Start building in minutes.</h2>
+
+            <p>
+                Install pytubefix and start working with
+                YouTube content using a straightforward
+                Python interface.
+            </p>
+
+            <div class="quick-note">
+                <span>✦</span>
+                <div>
+                    <strong>Simple Python API</strong>
+                    Easy-to-understand examples to get
+                    your project started.
+                </div>
+            </div>
+
+        </div>
+
+        <div class="code-area">
+
+            <div class="tabs" id="tabs">
+                <button class="on" data-t="v">Video</button>
+                <button data-t="a">Audio</button>
+                <button data-t="p">Playlist</button>
+            </div>
+
+            <!-- VIDEO -->
+
+            <div class="panel on" id="v">
+
+                <div class="code-window">
+
+                    <div class="code-window-header">
+                        <span class="dot red"></span>
+                        <span class="dot yellow"></span>
+                        <span class="dot green"></span>
+                        <span>video.py</span>
+                        <button data-copy>Copy</button>
+                    </div>
+
+<pre><span class="k">from</span> pytubefix <span class="k">import</span> YouTube
+<span class="k">from</span> pytubefix.cli <span class="k">import</span> on_progress
+
+yt = <span class="f">YouTube</span>(
+    url,
+    on_progress_callback=on_progress
+)
+
+<span class="f">print</span>(yt.title)
+
+yt.streams.<span class="f">get_highest_resolution</span>().<span class="f">download</span>()</pre>
+
+                </div>
+
+            </div>
+
+            <!-- AUDIO -->
+
+            <div class="panel" id="a">
+
+                <div class="code-window">
+
+                    <div class="code-window-header">
+                        <span class="dot red"></span>
+                        <span class="dot yellow"></span>
+                        <span class="dot green"></span>
+                        <span>audio.py</span>
+                        <button data-copy>Copy</button>
+                    </div>
+
+<pre><span class="k">from</span> pytubefix <span class="k">import</span> YouTube
+<span class="k">from</span> pytubefix.cli <span class="k">import</span> on_progress
+
+yt = <span class="f">YouTube</span>(
+    url,
+    on_progress_callback=on_progress
+)
+
+yt.streams.<span class="f">get_audio_only</span>().<span class="f">download</span>()</pre>
+
+                </div>
+
+            </div>
+
+            <!-- PLAYLIST -->
+
+            <div class="panel" id="p">
+
+                <div class="code-window">
+
+                    <div class="code-window-header">
+                        <span class="dot red"></span>
+                        <span class="dot yellow"></span>
+                        <span class="dot green"></span>
+                        <span>playlist.py</span>
+                        <button data-copy>Copy</button>
+                    </div>
+
+<pre><span class="k">from</span> pytubefix <span class="k">import</span> Playlist
+
+playlist = <span class="f">Playlist</span>(url)
+
+<span class="k">for</span> video <span class="k">in</span> playlist.videos:
+
+    video.streams.<span class="f">get_audio_only</span>().<span class="f">download</span>()</pre>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+</section>
+
+<!-- CLI -->
+
+<section id="cli" class="cli-section">
+<div class="container">
+
+    <div class="cli-heading">
+
+        <div class="section-heading">
+
+            <span class="section-label">Command line interface</span>
+
+            <h2>More power.<br>Right in your terminal.</h2>
+
+            <p>
+                A command line experience designed for
+                developers who value automation,
+                composability and Unix conventions.
+            </p>
+
+        </div>
+
+        <div class="cli-description">
+            Install pytubefix and access the CLI
+            immediately. Use commands individually
+            or combine them with your existing shell tools.
+        </div>
+
+    </div>
+
+    <div class="cli-grid">
+
+        <div class="code-window">
+
+            <div class="code-window-header">
+                <span class="dot red"></span>
+                <span class="dot yellow"></span>
+                <span class="dot green"></span>
+                <span>terminal</span>
+                <button data-copy>Copy</button>
+            </div>
+
+<pre><span class="c"># Download a video</span>
+<span class="p">$</span> pytubefix <span class="s">"https://www.youtube.com/watch?v=VIDEO"</span>
+
+<span class="c"># Download audio in Portuguese</span>
+<span class="p">$</span> pytubefix <span class="o">-a</span> <span class="o">--audio-track</span> pt <span class="s">URL</span>
+
+<span class="c"># Download a playlist</span>
+<span class="p">$</span> pytubefix playlist <span class="o">-a</span> <span class="o">-n</span> <span class="n">10</span> PLxxxx <span class="o">-o</span> music/
+
+<span class="c"># List available streams</span>
+<span class="p">$</span> pytubefix streams <span class="s">URL</span>
+
+<span class="c"># Export captions</span>
+<span class="p">$</span> pytubefix captions <span class="s">URL</span> <span class="o">-c</span> en &gt; subtitles.srt
+
+<span class="c"># Search and pipe results into downloads</span>
+<span class="p">$</span> pytubefix search <span class="s">"lofi"</span> <span class="o">-n</span> <span class="n">3</span> | cut <span class="o">-f1</span> | pytubefix <span class="o">-a</span> - <span class="o">-o</span> music/</pre>
+
+        </div>
+
+        <div class="code-window">
+
+            <div class="code-window-header">
+                <span class="dot red"></span>
+                <span class="dot yellow"></span>
+                <span class="dot green"></span>
+                <span>output</span>
+            </div>
+
+<pre><span class="p">$</span> pytubefix playlist <span class="o">-a</span> PLxxxx
+
+<span class="g">[1/3]</span> First song
+<span class="d">↳</span> |<span class="g">████████████████████</span>| 100%
+
+<span class="g">[2/3]</span> Second song
+<span class="d">↳</span> |<span class="g">████████████████████</span>| 100%
+
+<span class="g">[3/3]</span> Third song
+<span class="d">↳</span> |<span class="g">██████████</span><span class="d">░░░░░░░░░░</span>| 52.1%
+
+<span class="p">$</span> <span class="f">echo</span> $?
+
+<span class="g">0</span>
+
+<span class="c"># Exit status</span>
+<span class="c"># 0   Success</span>
+<span class="c"># 1   Error</span>
+<span class="c"># 2   Usage error</span>
+<span class="c"># 130 Interrupted</span></pre>
+
+        </div>
+
+    </div>
+
+</div>
+</section>
+
+<!-- RELEASES -->
+
+<section id="releases" class="release-section">
+<div class="container">
+
+    <div class="section-heading">
+
+        <span class="section-label">Project updates</span>
+
+        <h2>Stay up to date.</h2>
+
+        <p>
+            Follow the latest stable release or explore
+            the newest tagged version of pytubefix.
+        </p>
+
+    </div>
+
+    <div class="release-panel">
+
+        <div class="release-card primary">
+
+            <div class="release-top">
+                <span class="release-label">Latest stable</span>
+                <span class="release-pill">Recommended</span>
+            </div>
+
+            <div class="release-version" id="stable">…</div>
+
+            <code id="stable-cmd">pip install -U pytubefix</code>
+
+            <div class="release-links" id="stable-links"></div>
+
+        </div>
+
+        <div class="release-card">
+
+            <div class="release-top">
+                <span class="release-label">Latest release candidate</span>
+            </div>
+
+            <div class="release-version" id="latest">…</div>
+
+            <code id="latest-cmd">pip install --pre -U pytubefix</code>
+
+            <div class="release-links" id="latest-links"></div>
+
+        </div>
+
+    </div>
+
+    <p class="release-note" id="note"></p>
+
+</div>
+</section>
+
+<!-- COMMUNITY -->
+
+<section class="community">
+<div class="container community-inner">
+
+    <div>
+        <h2>Built in the open.</h2>
+        <p>
+            Explore the source, report issues or contribute
+            to the pytubefix project.
+        </p>
+    </div>
+
+    <div class="community-actions">
+
+        <a class="btn btn-primary"
+           href="https://github.com/JuanBindez/pytubefix">
+            Explore GitHub ↗
+        </a>
+
+        <a class="btn btn-secondary"
+           href="https://github.com/JuanBindez/pytubefix/issues">
+            Report an issue
+        </a>
+
+    </div>
+
+</div>
+</section>
+
+<!-- FOOTER -->
+
+<footer>
+<div class="container">
+
+    <div class="footer-grid">
+
+        <div>
+
+            <a href="#" class="footer-brand">
+                <img src="images/pytubefix_logo_dark.svg" alt="">
+            </a>
+
+            <p class="footer-about">
+                A Python 3 library and command line tool
+                for downloading YouTube videos, audio
+                and other content.
+            </p>
+
+        </div>
+
+        <div class="footer-column">
+
+            <h4>Project</h4>
+
+            <a href="https://github.com/JuanBindez/pytubefix">GitHub</a>
+            <a href="https://pypi.org/project/pytubefix/">PyPI</a>
+            <a href="#releases">Releases</a>
+
+        </div>
+
+        <div class="footer-column">
+
+            <h4>Documentation</h4>
+
+            <a href="https://pytubefix.readthedocs.io">Documentation</a>
+            <a href="#quickstart">Quickstart</a>
+            <a href="#cli">CLI</a>
+
+        </div>
+
+        <div class="footer-column">
+
+            <h4>Community</h4>
+
+            <a href="https://github.com/JuanBindez/pytubefix/issues">Issues</a>
+            <a href="https://github.com/JuanBindez/pytubefix/pulls">Pull requests</a>
+            <a href="https://github.com/sponsors/juanbindez">Sponsor</a>
+
+        </div>
+
+    </div>
+
+    <div class="footer-bottom">
+        <span>© 2023–2026 pytubefix</span>
+        <span>Open source software</span>
+    </div>
+
+</div>
+</footer>
+
+<!-- JAVASCRIPT -->
+
+<script>
+(function() {
+
+    var REPO = "JuanBindez/pytubefix";
+    var PKG = "pytubefix";
+    var TTL = 36e5;
+
+    var $ = function(id) {
+        return document.getElementById(id);
+    };
+
+    /* VERSION PARSER */
+
+    function parse(tag) {
+
+    var s = String(tag).replace(/^v/i, "");
+    var m = s.match(/^\d+(?:\.\d+)*/);
+
+    if (!m) return null;
+
+    var rest = s.slice(m[0].length);
+    var p = rest.match(/(dev|alpha|beta|rc|pre|a|b)\.?(\d*)/i);
+
+    var rank = 4;
+    var n = 0;
+    var stage = null;
+
+    if (p) {
+        stage = p[1].toLowerCase();
+
+        rank = {
+            dev: 0,
+            alpha: 1,
+            a: 1,
+            beta: 2,
+            b: 2,
+            pre: 2,
+            rc: 3
+        }[stage];
+
+        n = +p[2] || 0;
+    }
+
+    return {
+            tag: tag,
+            ver: s,
+            nums: m[0].split(".").map(Number),
+            rank: rank,
+            n: n,
+            pre: !!p,
+            stage: stage
+        };
+    }
+
+    /* VERSION COMPARISON */
+
+    function cmp(a, b) {
+
+        for (
+            var i = 0,
+            L = Math.max(a.nums.length, b.nums.length);
+            i < L;
+            i++
+        ) {
+
+            var d = (a.nums[i] || 0) - (b.nums[i] || 0);
+
+            if (d) return d;
+        }
+
+        return (a.rank - b.rank) || (a.n - b.n);
+    }
+
+    function newest(list) {
+
+        return list.reduce(function(x, y) {
+            return !x || cmp(y, x) > 0 ? y : x;
+        }, null);
+    }
+
+    /* GITHUB TAGS */
+
+    async function gh() {
+
+        var names = [];
+
+        for (var pg = 1; pg <= 5; pg++) {
+
+            var r = await fetch(
+                "https://api.github.com/repos/" +
+                REPO +
+                "/tags?per_page=100&page=" +
+                pg
+            );
+
+            if (!r.ok) throw new Error("GitHub API unavailable");
+
+            var j = await r.json();
+
+            names = names.concat(
+                j.map(function(t) {
+                    return t.name;
+                })
+            );
+
+            if (j.length < 100) break;
+        }
+
+        return names;
+    }
+
+    /* PYPI FALLBACK */
+
+    async function pypi() {
+
+        var r = await fetch(
+            "https://pypi.org/pypi/" + PKG + "/json"
+        );
+
+        if (!r.ok) throw new Error("PyPI unavailable");
+
+        return Object.keys(
+            (await r.json()).releases
+        );
+    }
+
+    /* LOAD VERSIONS */
+
+    async function load() {
+
+        try {
+
+            var c = JSON.parse(
+                localStorage.getItem("ptf-versions") || "null"
+            );
+
+            if (c && Date.now() - c.t < TTL) {
+                return c.names;
+            }
+
+        } catch(e) {}
+
+        var names;
+
+        try {
+            names = await gh();
+        } catch(e) {
+            names = await pypi();
+        }
+
+        try {
+
+            localStorage.setItem(
+                "ptf-versions",
+                JSON.stringify({
+                    t: Date.now(),
+                    names: names
+                })
+            );
+
+        } catch(e) {}
+
+        return names;
+    }
+
+    /* DISPLAY VERSIONS */
+
+    function show(id, version, command) {
+
+        $(id).textContent = version ? version.ver : "—";
+
+        if (version) {
+
+            $(id + "-cmd").textContent = command;
+
+            $(id + "-links").innerHTML =
+                '<a href="https://github.com/' +
+                REPO +
+                '/releases/tag/' +
+                encodeURIComponent(version.tag) +
+                '">Release notes</a> · ' +
+
+                '<a href="https://pypi.org/project/' +
+                PKG +
+                '/' +
+                encodeURIComponent(version.ver) +
+                '/">PyPI</a>';
+        }
+    }
+
+    /* INITIALIZE RELEASES */
+
+    load()
+
+    .then(function(names) {
+
+        var all = names.map(parse).filter(Boolean);
+
+        // Latest stable release
+        var stable = newest(
+            all.filter(function(v) {
+                return !v.pre;
+            })
+        );
+
+        // Latest release candidate only
+        var latestRC = newest(
+            all.filter(function(v) {
+                return v.stage === "rc";
+            })
+        );
+
+        show(
+            "stable",
+            stable,
+            "pip install -U " + PKG
+        );
+
+        show(
+            "latest",
+            latestRC,
+            "pip install --pre -U " + PKG
+        );
+
+        $("note").textContent = latestRC
+            ? "The release candidate is a pre-release version intended for testing. For production environments, we recommend using the latest stable release."
+            : "No release candidates are currently available.";
+
+    })
+
+    .catch(function() {
+
+        $("stable").textContent = "n/a";
+        $("latest").textContent = "n/a";
+
+        $("note").innerHTML =
+            'Could not load the versions right now. See ' +
+            '<a href="https://pypi.org/project/' +
+            PKG +
+            '/">PyPI</a>.';
+
+    });
+
+    /* COPY COMMAND */
+
+    function copy(text, button) {
+
+        var original = button.textContent;
+
+        if (!navigator.clipboard) {
+            button.textContent = "Unavailable";
+
+            setTimeout(function() {
+                button.textContent = original;
+            }, 1500);
+
+            return;
+        }
+
+        navigator.clipboard.writeText(text)
+
+        .then(function() {
+            button.textContent = "Copied!";
+        })
+
+        .catch(function() {
+            button.textContent = "Failed";
+        });
+
+        setTimeout(function() {
+            button.textContent = original;
+        }, 1500);
+    }
+
+    $("copy").onclick = function() {
+        copy("pip install pytubefix", this);
+    };
+
+    document.querySelectorAll("[data-copy]")
+
+    .forEach(function(button) {
+
+        button.onclick = function() {
+
+            var code = button
+                .closest(".code-window")
+                .querySelector("pre");
+
+            copy(
+                code.textContent.replace(/^\$ /gm, ""),
+                button
+            );
+
+        };
+
+    });
+
+    /* QUICKSTART TABS */
+
+    document.querySelectorAll("#tabs button")
+
+    .forEach(function(button) {
+
+        button.onclick = function() {
+
+            document.querySelectorAll(
+                "#tabs button, .panel"
+            ).forEach(function(element) {
+                element.classList.remove("on");
+            });
+
+            button.classList.add("on");
+
+            $(button.dataset.t).classList.add("on");
+
+        };
+
+    });
+
+})();
+</script>
+
+</body>
+</html>
