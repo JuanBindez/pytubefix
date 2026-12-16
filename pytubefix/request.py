@@ -6,7 +6,7 @@ import re
 import socket
 from functools import lru_cache
 from urllib import parse
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pytubefix.exceptions import RegexMatchError, MaxRetriesExceeded
@@ -156,6 +156,21 @@ def stream(url,
                     method="GET",
                     timeout=timeout
                 )
+            except HTTPError as e:
+                if not (500 <= e.code < 600) or tries >= max_retries:
+                    raise
+                logger.warning(
+                    "HTTP %s on range %s-%s, retrying (%s/%s)",
+                    e.code,
+                    downloaded,
+                    stop_pos,
+                    tries + 1,
+                    max_retries,
+                )
+                try:
+                    e.close()
+                except Exception:
+                    pass
             except URLError as e:
                 # We only want to skip over timeout errors, and
                 # raise any other URLError exceptions
