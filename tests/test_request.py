@@ -2,7 +2,7 @@ import socket
 import os
 import pytest
 from unittest import mock
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from pytubefix import request
 from pytubefix.exceptions import MaxRetriesExceeded
@@ -60,3 +60,61 @@ def test_get(mock_urlopen):
 def test_get_non_http():
     with pytest.raises(ValueError):  # noqa: PT011
         request.get("file://bad")
+
+
+@mock.patch("pytubefix.request.urlopen")
+def test_stream_retries_on_http_5xx(mock_urlopen):
+    chunk_size = request.default_range_size
+    total_size = chunk_size + 1024
+
+    first_chunk_resp = mock.Mock()
+    first_chunk_resp.read.side_effect = [b"a" * chunk_size, b""]
+
+    probe_resp = mock.Mock()
+    probe_resp.info.return_value = {"Content-Length": str(total_size)}
+
+    second_chunk_resp = mock.Mock()
+    second_chunk_resp.read.side_effect = [b"b" * 1024, b""]
+
+    http_500 = HTTPError(
+        "http://fakeassurl.gov/video", 500, "Internal Server Error", {}, None
+    )
+
+    mock_urlopen.side_effect = [
+        first_chunk_resp,
+        probe_resp,
+        http_500,
+        second_chunk_resp,
+    ]
+
+    data = b"".join(
+        request.stream("http://fakeassurl.gov/video", max_retries=1)
+    )
+    assert len(data) == total_size
+    assert data[:4] == b"aaaa"
+    assert data[-4:] == b"bbbb"
+
+
+@mock.patch("pytubefix.request.urlopen")
+def test_stream_does_not_retry_http_4xx_or_exceeded_5xx(mock_urlopen):
+    http_403 = HTTPError(
+        "http://fakeassurl.gov/video", 403, "Forbidden", {}, None
+    )
+    mock_urlopen.side_effect = [http_403]
+    with pytest.raises(HTTPError) as exc_info:
+        next(request.stream("http://fakeassurl.gov/video", max_retries=2))
+    assert exc_info.value.code == 403
+    assert mock_urlopen.call_count == 1
+
+    mock_urlopen.reset_mock()
+    err1 = HTTPError(
+        "http://fakeassurl.gov/video", 500, "Internal Server Error", {}, None
+    )
+    err2 = HTTPError(
+        "http://fakeassurl.gov/video", 500, "Internal Server Error", {}, None
+    )
+    mock_urlopen.side_effect = [err1, err2]
+    with pytest.raises(HTTPError) as exc_info:
+        next(request.stream("http://fakeassurl.gov/video", max_retries=1))
+    assert exc_info.value.code == 500
+    assert mock_urlopen.call_count == 2

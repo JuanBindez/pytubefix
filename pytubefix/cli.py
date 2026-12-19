@@ -46,6 +46,7 @@ from pytubefix.helpers import safe_filename, setup_logger
 
 PROG = "pytubefix"
 NAME_MAX = 255
+DEFAULT_MAX_RETRIES = 3
 COMMANDS = ("download", "playlist", "streams", "info", "captions", "search", "report")
 
 
@@ -585,7 +586,11 @@ def fetch(yt, args, log, out_dir, out_name, to_stdout):
             log.bar.label = title
             log.bar.suffix = f" [{'video' if i == 0 else 'audio'}]" if merging else ""
             # A short name keeps long titles out of the work dir; the real path is returned.
-            path = stream.download(output_path=sub, filename="media")
+            path = stream.download(
+                output_path=sub,
+                filename="media",
+                max_retries=DEFAULT_MAX_RETRIES,
+            )
             log.bar.finish()
 
             if not path or not os.path.exists(path):
