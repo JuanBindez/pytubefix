@@ -10,6 +10,9 @@ from pytubefix.helpers import regex_search
 
 logger = logging.getLogger(__name__)
 default_range_size = 9 * 1024 * 1024  # 9MB
+# aiohttp limits each header line to 8190 bytes by default, but YouTube can
+# send longer headers (e.g. "response-origin"), which raises LineTooLong (#699).
+max_header_size = 32 * 1024  # 32KB
 
 class AsyncHTTPClient:
     """Singleton Async HTTP Client with persistent session and handy methods."""
@@ -26,7 +29,10 @@ class AsyncHTTPClient:
     async def _get_session(self):
         """Ensure session is alive (recreate if closed)."""
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
+            self._session = aiohttp.ClientSession(
+                max_line_size=max_header_size,
+                max_field_size=max_header_size,
+            )
         return self._session
 
     async def close(self):
