@@ -61,6 +61,7 @@ class YouTube:
             allow_oauth_cache: bool = True,
             token_file: Optional[str] = None,
             oauth_verifier: Optional[Callable[[str, str], None]] = None,
+            fallback_clients: Optional[List[str]] = None,
             use_po_token: Optional[bool] = False,
             po_token_verifier: Optional[Callable[[None], Tuple[str, str]]] = None,
     ):
@@ -96,6 +97,10 @@ class YouTube:
             (optional) Verifier to be used for getting oauth tokens.
             Verification URL and User-Code will be passed to it respectively.
             (if passed, else default verifier will be used)
+        :param list fallback_clients:
+            (Optional) Clients to try, in order, when the primary client
+            cannot play the video. Defaults to ``['TV', 'IOS']``.
+            Pass an empty list to disable client fallback.
         """
         # js fetched by js_url
         self._js: Optional[str] = None
@@ -131,7 +136,10 @@ class YouTube:
         # oauth can only be used by the TV and TV_EMBED client.
         self.client = 'TV' if use_oauth else self.client
 
-        self.fallback_clients = ['TV', 'IOS']
+        self.fallback_clients = (
+            ['TV', 'IOS'] if fallback_clients is None
+            else list(fallback_clients)
+        )
 
         self._signature_timestamp: dict = {}
         self._visitor_data = None

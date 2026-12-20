@@ -30,6 +30,7 @@ class AsyncYouTube:
         allow_oauth_cache: bool = True,
         token_file: Optional[str] = None,
         oauth_verifier: Optional[Callable[[str, str], None]] = None,
+        fallback_clients: Optional[List[str]] = None,
         use_po_token: Optional[bool] = False,
         po_token_verifier: Optional[Callable[[None], Tuple[str, str]]] = None,
     ):
@@ -51,7 +52,10 @@ class AsyncYouTube:
 
         self.client = 'WEB' if use_po_token else client
         self.client = 'TV' if use_oauth else self.client
-        self.fallback_clients = ['TV', 'IOS']
+        self.fallback_clients = (
+            ['TV', 'IOS'] if fallback_clients is None
+            else list(fallback_clients)
+        )
         self._signature_timestamp: dict = {}
         self._visitor_data = None
         self.stream_monostate = Monostate(
