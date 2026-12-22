@@ -31,17 +31,17 @@ smaller peripheral modules and functions.
 """
 
 import logging
-from subprocess import CalledProcessError
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pytubefix
 import pytubefix.exceptions as exceptions
-from pytubefix import extract, request
+from pytubefix import extract, request, video_details
 from pytubefix import Stream, StreamQuery
 from pytubefix.helpers import install_proxy
 from pytubefix.innertube import CLIENT_UNAVAILABLE_REASONS, InnerTube
 from pytubefix.metadata import YouTubeMetadata
 from pytubefix.monostate import Monostate
+from pytubefix.playability import playability_error
 from pytubefix.botGuard import bot_guard
 
 logger = logging.getLogger(__name__)
@@ -97,17 +97,64 @@ class YouTube:
             Verification URL and User-Code will be passed to it respectively.
             (if passed, else default verifier will be used)
         """
-        # js fetched by js_url
-        self._js: Optional[str] = None
+        self._init_caches()
+        self._init_urls(url)
+        # oauth can only be used by the TV and TV_EMBED client.
+        self.client = 'TV' if use_oauth else client
+        self.fallback_clients = ['TV', 'IOS']
+        # Shared between all instances of `Stream` (Borg pattern).
+        self.stream_monostate = Monostate(
+            on_progress=on_progress_callback,
+            on_complete=on_complete_callback,
+            youtube=self,
+        )
+        if proxies:
+            install_proxy(proxies)
+        self._init_auth(
+            use_oauth, allow_oauth_cache, token_file, oauth_verifier)
+        self._init_po_token(use_po_token, po_token_verifier)
 
-        # the url to the js, parsed from watch html
+    def _init_urls(self, url: str) -> None:
+        """Set the video id and the watch and embed URLs.
+
+        Args:
+            url: A valid YouTube watch URL.
+        """
+        # video_id part of /watch?v=<video_id>
+        self.video_id = extract.video_id(url)
+        self.watch_url = f"https://youtube.com/watch?v={self.video_id}"
+        self.embed_url = f"https://www.youtube.com/embed/{self.video_id}"
+
+    def _init_auth(
+            self, use_oauth, allow_oauth_cache, token_file, oauth_verifier
+    ) -> None:
+        """Keep the OAuth settings that every InnerTube call needs.
+
+        Args:
+            use_oauth: Authenticate with OAuth (TV client).
+            allow_oauth_cache: Cache the OAuth tokens on disk.
+            token_file: Where the tokens are cached.
+            oauth_verifier: Shows the verification URL and user code.
+        """
+        self.use_oauth = use_oauth
+        self.allow_oauth_cache = allow_oauth_cache
+        self.token_file = token_file
+        self.oauth_verifier = oauth_verifier
+
+    def _init_caches(self) -> None:
+        """Reset the values fetched or parsed on first access.
+
+        None (or an empty dict) means the value has not been fetched yet.
+        """
+        # js fetched by js_url, and the url to the js parsed from watch html
+        self._js: Optional[str] = None
         self._js_url: Optional[str] = None
 
-        # content fetched from innertube/player
+        # content fetched from innertube/player and innertube/next
         self._vid_info: Optional[Dict] = None
         self._vid_details: Optional[Dict] = None
 
-        # the html of /watch?v=<video_id>
+        # the html of /watch?v=<video_id> and of the embed page
         self._watch_html: Optional[str] = None
         self._embed_html: Optional[str] = None
 
@@ -120,41 +167,21 @@ class YouTube:
         self._initial_data = None
         self._metadata: Optional[YouTubeMetadata] = None
 
-        # video_id part of /watch?v=<video_id>
-        self.video_id = extract.video_id(url)
-
-        self.watch_url = f"https://youtube.com/watch?v={self.video_id}"
-        self.embed_url = f"https://www.youtube.com/embed/{self.video_id}"
-
-        self.client = client
-
-        # oauth can only be used by the TV and TV_EMBED client.
-        self.client = 'TV' if use_oauth else self.client
-
-        self.fallback_clients = ['TV', 'IOS']
-
         self._signature_timestamp: dict = {}
         self._visitor_data = None
-
-        # Shared between all instances of `Stream` (Borg pattern).
-        self.stream_monostate = Monostate(
-            on_progress=on_progress_callback, on_complete=on_complete_callback, youtube=self
-        )
-
-        if proxies:
-            install_proxy(proxies)
 
         self._author = None
         self._title = None
         self._original_title = None
         self._publish_date = None
 
-        self.use_oauth = use_oauth
-        self.allow_oauth_cache = allow_oauth_cache
-        self.token_file = token_file
-        self.oauth_verifier = oauth_verifier
+    def _init_po_token(self, use_po_token, po_token_verifier) -> None:
+        """Keep the deprecated poToken options and warn when they are used.
 
-
+        Args:
+            use_po_token: Deprecated; ask for a poToken.
+            po_token_verifier: Deprecated; returns visitorData and poToken.
+        """
         # TODO: This does not work, remove poToken manually in the next update
         # https://github.com/FreeTubeApp/FreeTube/pull/8137
         self.use_po_token = use_po_token
@@ -172,6 +199,25 @@ class YouTube:
     def __eq__(self, o: object) -> bool:
         # Compare types and urls, if they're same return true, else return false.
         return type(o) == type(self) and o.watch_url == self.watch_url
+
+    def _innertube(self, client: str) -> InnerTube:
+        """Create an InnerTube client with this video's auth settings.
+
+        Args:
+            client: The InnerTube client name, such as ``'WEB'``.
+
+        Returns:
+            A client carrying the OAuth and poToken options.
+        """
+        return InnerTube(
+            client=client,
+            use_oauth=self.use_oauth,
+            allow_cache=self.allow_oauth_cache,
+            token_file=self.token_file,
+            oauth_verifier=self.oauth_verifier,
+            use_po_token=self.use_po_token,
+            po_token_verifier=self.po_token_verifier
+        )
 
     @property
     def watch_html(self):
@@ -296,7 +342,7 @@ class YouTube:
                 self.vid_info = None
                 try:
                     self.check_availability()
-                except Exception as e:
+                except Exception:
                     continue
                 if 'streamingData' in self.vid_info:
                     break
@@ -368,78 +414,13 @@ class YouTube:
                            f"See more details at https://github.com/JuanBindez/pytubefix/pull/209")
 
         for reason in messages:
-            if status == 'UNPLAYABLE':
-                if reason == (
-                        'Join this channel to get access to members-only content '
-                        'like this video, and other exclusive perks.'
-                ):
-                    raise exceptions.MembersOnly(video_id=self.video_id)
-
-                elif 'Join this channel to get access to members-only content and other exclusive perks.' in reason:
-                    raise exceptions.MembersOnly(video_id=self.video_id)
-
-                elif reason == 'This live stream recording is not available.':
-                    raise exceptions.RecordingUnavailable(video_id=self.video_id)
-
-                elif reason == (
-                        'Sorry, something is wrong. This video may be inappropriate for some users. '
-                        'Sign in to your primary account to confirm your age.'
-                ):
-                    raise exceptions.AgeCheckRequiredAccountError(video_id=self.video_id)
-                elif reason == ('The uploader has not made this video available in your country'):
-                    raise exceptions.VideoRegionBlocked(video_id=self.video_id)
-                elif "blocked it in your country on copyright grounds" in reason:
-                    raise exceptions.VideoBlockedByCopyright(video_id=self.video_id, reason=reason)
-                else:
-                    raise exceptions.VideoUnavailable(video_id=self.video_id)
-
-            elif status == 'LOGIN_REQUIRED':
-                if reason == (
-                        'Sign in to confirm your age'
-                ):
-                    raise exceptions.AgeRestrictedError(video_id=self.video_id)
-                elif reason == (
-                        'Sign in to confirm you’re not a bot'
-                ):
-                    raise exceptions.BotDetection(video_id=self.video_id)
-                else:
-                    raise exceptions.LoginRequired(video_id=self.video_id, reason=reason)
-
-            elif status == 'AGE_CHECK_REQUIRED':
-                if self.use_oauth:
-                    self.age_check()
-                else:
-                    raise exceptions.AgeCheckRequiredError(video_id=self.video_id)
-
-            elif status == 'LIVE_STREAM_OFFLINE':
-                raise exceptions.LiveStreamOffline(video_id=self.video_id, reason=reason)
-
-            elif status == 'ERROR':
-                if reason == 'Video unavailable':
-                    raise exceptions.VideoUnavailable(video_id=self.video_id)
-                elif reason == 'This video is private':
-                    raise exceptions.VideoPrivate(video_id=self.video_id)
-                elif reason == 'This video is unavailable':
-                    raise exceptions.VideoUnavailable(video_id=self.video_id)
-                elif reason == 'This video has been removed by the uploader':
-                    raise exceptions.VideoRemovedByUploader(video_id=self.video_id, reason=reason)
-                elif reason == 'This video is no longer available because the YouTube account associated with this video has been terminated.':
-                    raise exceptions.AccountTerminated(video_id=self.video_id, reason=reason)
-                elif reason == "This video has been removed for violating YouTube's Community Guidelines":
-                    raise exceptions.VideoRemovedByYouTubeForViolatingTOS(video_id=self.video_id, reason=reason)
-                else:
-                    raise exceptions.UnknownVideoError(video_id=self.video_id, status=status, reason=reason, developer_message=f'Unknown reason type for Error status')
-            elif status == 'LIVE_STREAM':
-                raise exceptions.LiveStreamError(video_id=self.video_id)
-            elif status == 'OK':
-                if reason == 'This live event has ended.':
-                    raise exceptions.LiveStreamEnded(video_id=self.video_id, reason=reason)
-                else:
-                    raise exceptions.UnknownVideoError(video_id=self.video_id, status=status, reason=reason, developer_message=f'Unknown video status')
-            elif status is None:
-                pass
-            else:
-                raise exceptions.UnknownVideoError(video_id=self.video_id, status=status, reason=reason, developer_message=f'Unknown video status')
+            # With OAuth the age check can be confirmed instead of failing.
+            if status == 'AGE_CHECK_REQUIRED' and self.use_oauth:
+                self.age_check()
+                continue
+            error = playability_error(self.video_id, status, reason)
+            if error:
+                raise error
 
     @property
     def signature_timestamp(self) -> dict:
@@ -506,53 +487,73 @@ class YouTube:
                 return self._vid_info
             optional_client = self.client
 
-        def call_innertube(optional_client):
-            innertube = InnerTube(
-                client=optional_client,
-                use_oauth=self.use_oauth,
-                allow_cache=self.allow_oauth_cache,
-                token_file=self.token_file,
-                oauth_verifier=self.oauth_verifier,
-                use_po_token=self.use_po_token,
-                po_token_verifier=self.po_token_verifier
-            )
-            if innertube.require_js_player:
-                innertube.innertube_context.update(self.signature_timestamp)
-
-            # Automatically generates a poToken
-            if innertube.require_po_token and not self.use_po_token:
-                logger.debug(f"The {optional_client} client requires poToken to obtain functional streams")
-                logger.debug("Automatically generating poToken")
-                innertube.insert_visitor_data(visitor_data=self.visitor_data)
-            elif not self.use_po_token:
-                # from 01/22/2025 all clients must send the visitorData in the API request
-                innertube.insert_visitor_data(visitor_data=self.visitor_data)
-
-            response = innertube.player(self.video_id)
-
-            # Retrieves the sent poToken
-            if self.use_po_token or innertube.require_po_token:
-                self.po_token = innertube.access_po_token or self.pot
-            return response
-
-        innertube_response = call_innertube(optional_client)
+        innertube_response = self._player_response(optional_client)
         for client in self.fallback_clients:
             # Some clients are unable to access certain types of videos
             # If the video is unavailable for the current client, attempts will be made with fallback clients
             playability_status = innertube_response['playabilityStatus']
-            if (playability_status['status'] == 'UNPLAYABLE'
-                    and playability_status.get('reason') in CLIENT_UNAVAILABLE_REASONS):
-                logger.warning(f"{self.client} client returned: {playability_status['reason']}")
-                self.client = client
-                logger.warning(f"Switching to client: {client}")
-                innertube_response = call_innertube(client)
-            else:
+            if not self._unavailable_for_client(playability_status):
                 break
+            logger.warning(f"{self.client} client returned: "
+                           f"{playability_status['reason']}")
+            self.client = client
+            logger.warning(f"Switching to client: {client}")
+            innertube_response = self._player_response(client)
 
         if not innertube_response:
             raise pytubefix.exceptions.InnerTubeResponseError(self.video_id, self.client)
 
         return innertube_response
+
+    @staticmethod
+    def _unavailable_for_client(playability_status: Dict) -> bool:
+        """Tell whether another client might be able to play the video.
+
+        Args:
+            playability_status: ``playabilityStatus`` from a player
+                response.
+
+        Returns:
+            True when this client is refused for a reason a fallback
+            client can avoid.
+        """
+        reason = playability_status.get('reason')
+        return (playability_status['status'] == 'UNPLAYABLE'
+                and reason in CLIENT_UNAVAILABLE_REASONS)
+
+    def _player_response(self, client: str) -> Dict:
+        """Call the `player` endpoint, adding what the client needs.
+
+        Adds the signature timestamp, visitorData and poToken when the
+        client requires them, and keeps the poToken that was sent.
+
+        Args:
+            client: The InnerTube client name.
+
+        Returns:
+            The `player` endpoint response.
+        """
+        innertube = self._innertube(client)
+        if innertube.require_js_player:
+            innertube.innertube_context.update(self.signature_timestamp)
+
+        # Automatically generates a poToken
+        if innertube.require_po_token and not self.use_po_token:
+            logger.debug(f"The {client} client requires poToken to "
+                         f"obtain functional streams")
+            logger.debug("Automatically generating poToken")
+            innertube.insert_visitor_data(visitor_data=self.visitor_data)
+        elif not self.use_po_token:
+            # from 01/22/2025 all clients must send the visitorData in the
+            # API request
+            innertube.insert_visitor_data(visitor_data=self.visitor_data)
+
+        response = innertube.player(self.video_id)
+
+        # Retrieves the sent poToken
+        if self.use_po_token or innertube.require_po_token:
+            self.po_token = innertube.access_po_token or self.pot
+        return response
 
     @property
     def vid_details(self):
@@ -565,15 +566,7 @@ class YouTube:
         if self._vid_details:
             return self._vid_details
 
-        innertube = InnerTube(
-            client='TV' if self.use_oauth else 'WEB',
-            use_oauth=self.use_oauth,
-            allow_cache=self.allow_oauth_cache,
-            token_file=self.token_file,
-            oauth_verifier=self.oauth_verifier,
-            use_po_token=self.use_po_token,
-            po_token_verifier=self.po_token_verifier
-        )
+        innertube = self._innertube('TV' if self.use_oauth else 'WEB')
         innertube_response = innertube.next(self.video_id)
         self._vid_details = innertube_response
         return self._vid_details
@@ -589,15 +582,7 @@ class YouTube:
         """
 
         self.client = 'TV'
-        innertube = InnerTube(
-            client=self.client,
-            use_oauth=self.use_oauth,
-            allow_cache=self.allow_oauth_cache,
-            token_file=self.token_file,
-            oauth_verifier=self.oauth_verifier,
-            use_po_token=self.use_po_token,
-            po_token_verifier=self.po_token_verifier
-        )
+        innertube = self._innertube(self.client)
 
         if innertube.require_js_player:
             innertube.innertube_context.update(self.signature_timestamp)
@@ -624,15 +609,8 @@ class YouTube:
         :rtype: List[Caption]
         """
 
-        innertube = InnerTube(
-            client='WEB' if not self.use_oauth else self.client,
-            use_oauth=self.use_oauth,
-            allow_cache=self.allow_oauth_cache,
-            token_file=self.token_file,
-            oauth_verifier=self.oauth_verifier,
-            use_po_token=self.use_po_token,
-            po_token_verifier=self.po_token_verifier
-        )
+        innertube = self._innertube(
+            'WEB' if not self.use_oauth else self.client)
 
         innertube.innertube_context.update(self.signature_timestamp)
 
@@ -660,34 +638,15 @@ class YouTube:
         :rtype: List[Chapter]
         """
         try:
-            chapters_data = []
-            markers_map = self.initial_data['playerOverlays']['playerOverlayRenderer'][
-                'decoratedPlayerBarRenderer']['decoratedPlayerBarRenderer']['playerBar'][
-                'multiMarkersPlayerBarRenderer']['markersMap']
-            for marker in markers_map:
-                if marker['key'].upper() == 'DESCRIPTION_CHAPTERS' or marker['key'].upper() == 'AUTO_CHAPTERS':
-                    chapters_data = marker['value']['chapters']
-                    break
+            chapters_data = video_details.chapter_markers(self.initial_data)
         except (KeyError, IndexError):
             return []
-
-        result: List[pytubefix.Chapter] = []
-
-        for i, chapter_data in enumerate(chapters_data):
-            chapter_start = int(
-                chapter_data['chapterRenderer']['timeRangeStartMillis'] / 1000
-            )
-
-            if i == len(chapters_data) - 1:
-                chapter_end = self.length
-            else:
-                chapter_end = int(
-                    chapters_data[i + 1]['chapterRenderer']['timeRangeStartMillis'] / 1000
-                )
-
-            result.append(pytubefix.Chapter(chapter_data, chapter_end - chapter_start))
-
-        return result
+        starts = video_details.chapter_starts(chapters_data)
+        lengths = video_details.durations(starts, lambda: self.length)
+        return [
+            pytubefix.Chapter(data, length)
+            for data, length in zip(chapters_data, lengths)
+        ]
 
     @property
     def key_moments(self) -> List[pytubefix.KeyMoment]:
@@ -695,34 +654,13 @@ class YouTube:
 
         :rtype: List[KeyMoment]
         """
-        try:
-            mutations = self.initial_data['frameworkUpdates']['entityBatchUpdate']['mutations']
-            found = False
-            for mutation in mutations:
-                if mutation.get('payload', {}).get('macroMarkersListEntity', {}).get('markersList', {}).get(
-                        'markerType') == "MARKER_TYPE_TIMESTAMPS":
-                    key_moments_data = mutation['payload']['macroMarkersListEntity']['markersList']['markers']
-                    found = True
-                    break
-
-            if not found:
-                return []
-        except (KeyError, IndexError):
-            return []
-
-        result: List[pytubefix.KeyMoment] = []
-
-        for i, key_moment_data in enumerate(key_moments_data):
-            key_moment_start = int(key_moment_data['startMillis']) // 1000
-
-            if i == len(key_moments_data) - 1:
-                key_moment_end = self.length
-            else:
-                key_moment_end = int(key_moments_data[i + 1]['startMillis']) // 1000
-
-            result.append(pytubefix.KeyMoment(key_moment_data, key_moment_end - key_moment_start))
-
-        return result
+        markers = self._macro_markers(video_details.KEY_MOMENTS_MARKER)
+        starts = video_details.key_moment_starts(markers)
+        lengths = video_details.durations(starts, lambda: self.length)
+        return [
+            pytubefix.KeyMoment(data, length)
+            for data, length in zip(markers, lengths)
+        ]
 
     @property
     def replayed_heatmap(self) -> List[Dict[str, float]]:
@@ -730,36 +668,25 @@ class YouTube:
 
         :rtype: List[Dict[str, float]]
         """
-        try:
-            mutations = self.initial_data['frameworkUpdates']['entityBatchUpdate']['mutations']
-            found = False
-            for mutation in mutations:
-                if mutation.get('payload', {}).get('macroMarkersListEntity', {}).get('markersList', {}).get(
-                        'markerType') == "MARKER_TYPE_HEATMAP":
-                    heatmaps_data = mutation['payload']['macroMarkersListEntity']['markersList']['markers']
-                    found = True
-                    break
+        markers = self._macro_markers(video_details.HEATMAP_MARKER)
+        return video_details.heatmap_points(markers)
 
-            if not found:
-                return []
+    def _macro_markers(self, marker_type: str) -> List[Dict]:
+        """Read one type of macro markers from ytInitialData.
+
+        Args:
+            marker_type: ``video_details.KEY_MOMENTS_MARKER`` or
+                ``video_details.HEATMAP_MARKER``.
+
+        Returns:
+            The raw markers, or an empty list when the video has none.
+        """
+        try:
+            markers = video_details.macro_markers(
+                self.initial_data, marker_type)
+            return markers or []
         except (KeyError, IndexError):
             return []
-
-        result: List[Dict[str, float]] = []
-
-        for heatmap_data in heatmaps_data:
-            heatmap_start = int(heatmap_data['startMillis']) / 1000
-            duration = int(heatmap_data['durationMillis']) / 1000
-
-            norm_intensity = float(heatmap_data['intensityScoreNormalized'])
-
-            result.append({
-                "start_seconds": heatmap_start,
-                "duration": duration,
-                "norm_intensity": norm_intensity
-            })
-
-        return result
 
     @property
     def streams(self) -> StreamQuery:
@@ -804,12 +731,20 @@ class YouTube:
         self._publish_date = value
 
     def vid_engagement_items(self) -> list:
-        for i in self.vid_details.get('engagementPanels', []):
-            try:
-                return i['engagementPanelSectionListRenderer']['content']['structuredDescriptionContentRenderer']['items']
-            except KeyError as e:
-                continue
-        return None
+        return video_details.engagement_items(self.vid_details)
+
+    @staticmethod
+    def _header_field(items: List[Dict], field: str) -> Dict:
+        """Read a field of the description header (OAuth/TV responses).
+
+        Args:
+            items: Items from :meth:`vid_engagement_items`.
+            field: The header field, such as ``'title'``.
+
+        Returns:
+            The field's dict.
+        """
+        return items[0]['videoDescriptionHeaderRenderer'][field]
 
     @property
     def title(self) -> str:
@@ -824,10 +759,10 @@ class YouTube:
         if self._title:
             return self._title
 
-        if self.use_oauth == True:
-            self._title = self.vid_engagement_items()
-            if self._title != None:
-                self._title = self._title[0]['videoDescriptionHeaderRenderer']['title']['runs'][0]['text']
+        if self.use_oauth:
+            items = self.vid_engagement_items()
+            self._title = None if items is None else self._header_field(
+                items, 'title')['runs'][0]['text']
 
         try:
             # Some clients may not return the title in the `player` endpoint,
@@ -836,38 +771,9 @@ class YouTube:
                 self._title = self.vid_info['videoDetails']['title']
                 logger.debug('Found title in vid_info')
             else:
-                if 'singleColumnWatchNextResults' in self.vid_details['contents']:
-                    contents = self.vid_details['contents'][
-                        'singleColumnWatchNextResults'][
-                        'results'][
-                        'results'][
-                        'contents'][0][
-                        'itemSectionRenderer'][
-                        'contents'][0]
-
-                    if 'videoMetadataRenderer' in contents:
-                        self._title = contents['videoMetadataRenderer']['title']['runs'][0]['text']
-                    else:
-                        # JSON tree for titles in videos available on YouTube music
-                        self._title = contents['musicWatchMetadataRenderer']['title']['simpleText']
-
-                # The type of video with this structure is not yet known.
-                # First reported in: https://github.com/JuanBindez/pytubefix/issues/351
-                elif 'twoColumnWatchNextResults' in self.vid_details['contents']:
-                    contents = self.vid_details['contents'][
-                        'twoColumnWatchNextResults'][
-                        'results'][
-                        'results'][
-                        'contents']
-                    for videoPrimaryInfoRenderer in contents:
-                        if 'videoPrimaryInfoRenderer' in videoPrimaryInfoRenderer:
-                            self._title = videoPrimaryInfoRenderer[
-                                'videoPrimaryInfoRenderer'][
-                                'title'][
-                                'runs'][0][
-                                'text']
-                            break
-
+                next_title = video_details.title_from_next(self.vid_details)
+                if next_title is not None:
+                    self._title = next_title
         except KeyError as e:
             # Check_availability will raise the correct exception in most cases
             #  if it doesn't, ask for a report.
@@ -911,25 +817,23 @@ class YouTube:
     def vid_details_content(self) -> list:
         try:
             contents = self.vid_details['contents']
-            results = contents[list(contents.keys())[0]]['results']['results']['contents']
+            results = contents[list(contents.keys())[0]]['results']
+            return results['results']['contents']
         except KeyError as e:
             # `vid_details` is `None`-or-missing-key when the Channel iterator
             # returns a video whose details payload doesn't include `contents`.
-            # Surface the empty case as PyTubeFixError so callers can decide
+            # Surface the empty case as PytubeFixError so callers can decide
             # how to handle it (likes/dislikes/views catch and return 0 or
             # raise; see #595 — looping over a Channel previously crashed
             # mid-iteration on the first video without a details block).
-            raise exceptions.PyTubeFixError(
+            raise exceptions.PytubeFixError(
                 f'Exception: accessing vid_details_content of {self.watch_url} in {self.client}: missing key {e!s}'
             ) from e
         except Exception as e:
-            raise exceptions.PyTubeFixError(
-                (
-                    f'Exception: accessing vid_details_content of {self.watch_url} in {self.client} and trying to use key in {contents.keys()}'
-                )
+            raise exceptions.PytubeFixError(
+                f'Exception: accessing vid_details_content of '
+                f'{self.watch_url} in {self.client}: {e!r}'
             ) from e
-        return results
-
 
     @property
     def description(self) -> str:
@@ -939,18 +843,18 @@ class YouTube:
         """
         description = self.vid_info.get("videoDetails", {}).get("shortDescription")
 
-        if self.use_oauth == True:
-            description = self.vid_engagement_items()
-            if description != None:
-                description = description[2]['expandableVideoDescriptionBodyRenderer']['descriptionBodyText']['runs'][0]['text']
+        if self.use_oauth:
+            items = self.vid_engagement_items()
+            if items is not None:
+                body = items[2]['expandableVideoDescriptionBodyRenderer']
+                description = body['descriptionBodyText']['runs'][0]['text']
+            else:
+                description = None
 
         if description is None:
             # TV client structure
-            results = self.vid_details_content()
-            for c in results:
-                if 'videoSecondaryInfoRenderer' in c:
-                    description = c['videoSecondaryInfoRenderer']['attributedDescription']['content']
-                    break
+            description = video_details.secondary_description(
+                self.vid_details_content())
         return description
 
     @property
@@ -979,23 +883,17 @@ class YouTube:
         """
         view = int(self.vid_info.get("videoDetails", {}).get("viewCount", "0"))
 
-        if self.use_oauth == True:
-            simple_text = self.vid_engagement_items()
-            if simple_text != None:
-                simple_text = simple_text[0]['videoDescriptionHeaderRenderer']['views']['simpleText']
-                view = int(''.join([char for char in simple_text if char.isdigit()]))
+        if self.use_oauth:
+            items = self.vid_engagement_items()
+            if items is not None:
+                views = self._header_field(items, 'views')['simpleText']
+                view = int(video_details.digits(views))
 
         if not view:
-            results = self.vid_details_content()
-            for c in results:
-                if 'videoPrimaryInfoRenderer' in c:
-                    simple_text = c['videoPrimaryInfoRenderer'][
-                        'viewCount'][
-                        'videoViewCountRenderer'][
-                        'viewCount'][
-                        'simpleText']
-                    view = int(''.join([char for char in simple_text if char.isdigit()]))
-                    break
+            simple_text = video_details.view_count_text(
+                self.vid_details_content())
+            if simple_text is not None:
+                view = int(video_details.digits(simple_text))
         return view
 
     @property
@@ -1007,10 +905,10 @@ class YouTube:
         # TODO: Implement correctly for the TV client
         _author = self.vid_info.get("videoDetails", {}).get("author", "unknown")
 
-        if self.use_oauth == True:
-            _author = self.vid_engagement_items()
-            if _author:
-                _author = _author[0]['videoDescriptionHeaderRenderer']['channel']['simpleText']
+        if self.use_oauth:
+            items = self.vid_engagement_items()
+            _author = items and self._header_field(
+                items, 'channel')['simpleText']
 
         self._author = _author
         return self._author
@@ -1051,45 +949,26 @@ class YouTube:
         :rtype: str
         """
 
-        if self.use_oauth == True:
-            likes = self.vid_engagement_items()
-            if likes != None:
-                return likes[0]['videoDescriptionHeaderRenderer']['factoid'][0]['factoidRenderer']['value']['simpleText']
+        if self.use_oauth:
+            items = self.vid_engagement_items()
+            if items is not None:
+                factoid = self._header_field(items, 'factoid')[0]
+                return factoid['factoidRenderer']['value']['simpleText']
 
         try:
-            likes = '0'
-            contents = self.vid_details_content()
-            for c in contents:
-                if 'videoPrimaryInfoRenderer' in c:
-                    likes = c['videoPrimaryInfoRenderer'][
-                    'videoActions'][
-                    'menuRenderer'][
-                    'topLevelButtons'][
-                    0][
-                    'segmentedLikeDislikeButtonViewModel'][
-                    'likeButtonViewModel'][
-                    'likeButtonViewModel'][
-                    'toggleButtonViewModel'][
-                    'toggleButtonViewModel'][
-                    'defaultButtonViewModel'][
-                    'buttonViewModel'][
-                    'accessibilityText']
-                    break
-
-            return ''.join([char for char in likes if char.isdigit()])
+            likes = video_details.likes_text(self.vid_details_content())
+            return video_details.digits('0' if likes is None else likes)
         except (KeyError, IndexError) as e:
-            raise exceptions.PyTubeFixError(
-                    (
-                        f'Exception: accessing likes of {self.watch_url} in {self.client}'
-                    )
+            raise exceptions.PytubeFixError(
+                f'Exception: accessing likes of {self.watch_url} '
+                f'in {self.client}'
             ) from e
-        except exceptions.PyTubeFixError:
+        except exceptions.PytubeFixError:
             # vid_details_content raises when the details payload is missing;
             # skip videos where YouTube didn't return like counts (#595) and
             # leave callers a deterministic empty value instead of crashing
             # mid-iteration over a Channel.
             return ''
-        return None
 
     @property
     def metadata(self) -> Optional[YouTubeMetadata]:
