@@ -4,13 +4,21 @@ set -e
 
 VERSION=11
 MINOR=5
-PATCH=
-EXTRAVERSION="-rc2"
+PATCH=0
+EXTRAVERSION=""
 COMMIT="(#700 #701 #702)
 
+Fixes: #595
+Tested-by: Ustay-coder <80252149+Ustay-coder@users.noreply.github.com>
+
+Fixes: #699
+Tested-by: okazaky <97522767+okazaky@users.noreply.github.com>
+
+Fixes: #655
+Tested-by: Mark Colley <39366189+M-Colley@users.noreply.github.com>
 "
 
-BRANCH="dev"
+BRANCH="main"
 
 if [[ -z $PATCH ]]; then
     PATCH=""

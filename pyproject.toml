@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytubefix"
-version = "11.5rc2"
+version = "11.5.0"
 
 authors = [
   { name="Juan Bindez", email="juanbindez780@gmail.com" },
