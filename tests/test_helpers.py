@@ -8,7 +8,7 @@ from unittest import mock
 from pytubefix import helpers
 from pytubefix.exceptions import RegexMatchError
 from pytubefix.helpers import cache, create_mock_html_json, deprecated, setup_logger
-from pytubefix.helpers import target_directory, uniqueify
+from pytubefix.helpers import DeferredGeneratorList, target_directory, uniqueify
 
 
 def test_regex_search_no_match():
@@ -157,6 +157,37 @@ def test_create_mock_html_json(mock_url_open, mock_open):
     #  check, just to be safe.
     # Source: https://en.wikipedia.org/wiki/Gzip#File_format
     assert gzip_data[10:] == full_content[10:]
+
+
+def test_deferred_generator_list_open_ended_and_negative_slices():
+    def make():
+        return DeferredGeneratorList(iter([10, 20, 30, 40]))
+
+    assert make()[1:] == [20, 30, 40]
+    assert make()[:] == [10, 20, 30, 40]
+    assert make()[::2] == [10, 30]
+    assert make()[::-1] == [40, 30, 20, 10]
+    assert make()[-2:] == [30, 40]
+    assert make()[-1] == 40
+    # Slicing past the end returns what there is, like a list.
+    assert make()[2:100] == [30, 40]
+    assert make()[100:200] == []
+    with pytest.raises(IndexError):
+        make()[10]
+    with pytest.raises(ValueError):
+        make()[::0]
+
+
+def test_deferred_generator_list_bounded_slice_stays_lazy():
+    pulled = []
+
+    def gen():
+        for i in range(10):
+            pulled.append(i)
+            yield i
+
+    assert DeferredGeneratorList(gen())[:2] == [0, 1]
+    assert pulled == [0, 1]
 
 
 def test_uniqueify():
