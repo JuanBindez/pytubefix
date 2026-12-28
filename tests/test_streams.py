@@ -1,12 +1,11 @@
 import os
-import random
 import pytest
 from datetime import datetime
 from unittest import mock
 from unittest.mock import MagicMock, Mock
-from urllib.error import HTTPError
+from urllib.error import ContentTooShortError, HTTPError
 
-from pytubefix import request, Stream
+from pytubefix import request
 
 
 @mock.patch("pytubefix.streams.request")
@@ -122,91 +121,106 @@ def test_views(cipher_signature):
     assert cipher_signature.views >= 108531745
 
 
-@mock.patch(
-    "pytubefix.request.head", MagicMock(return_value={"content-length": "6796391"})
-)
-@mock.patch(
-    "pytubefix.request.stream",
-    MagicMock(return_value=iter([str(random.getrandbits(8 * 1024))])),
-)
-def test_download(cipher_signature):
-    with mock.patch("pytubefix.streams.open", mock.mock_open(), create=True):
-        stream = cipher_signature.streams[0]
-        stream.download()
+@pytest.fixture
+def download_stream(cipher_signature):
+    stream = cipher_signature.streams[0]
+    stream._filesize = 10
+    cipher_signature.stream_monostate.title = "sample"
+    cipher_signature.register_on_complete_callback(Mock())
+    with mock.patch(
+        "pytubefix.request.stream", return_value=iter([b"012", b"3456789"])
+    ):
+        yield stream
 
 
-@mock.patch(
-    "pytubefix.request.head", MagicMock(return_value={"content-length": "16384"})
-)
-@mock.patch(
-    "pytubefix.request.stream",
-    MagicMock(return_value=iter([random.getrandbits(8 * 1024).to_bytes(1024, "big")])),
-)
-@mock.patch("pytubefix.streams.target_directory", MagicMock(return_value="/"))
-def test_download_with_prefix(cipher_signature):
-    with mock.patch("pytubefix.streams.open", mock.mock_open(), create=True):
-        stream = cipher_signature.streams[0]
-        file_path = stream.download(filename_prefix="prefix")
-        assert file_path == "/prefixYouTube Rewind 2019 For the Record  YouTubeRewind.3gpp"
+@pytest.mark.parametrize("payload", [b"", b"012"])
+def test_incomplete_download(cipher_signature, tmp_path, payload):
+    stream = cipher_signature.streams[0]
+    stream._filesize = 10
+    complete = Mock()
+    cipher_signature.register_on_complete_callback(complete)
+    # The range probe may report a smaller size than the stream metadata.
+    response = Mock()
+    response.read.side_effect = [payload, b""]
+    probe = Mock()
+    probe.info.return_value = {"Content-Length": str(len(payload))}
+    with mock.patch("pytubefix.request.urlopen", side_effect=[response, probe]):
+        with pytest.raises(ContentTooShortError) as exc:
+            stream.download(output_path=str(tmp_path), filename="clip.mp4")
+    assert exc.value.content == str(tmp_path / "clip.mp4")
+    assert (tmp_path / "clip.mp4").read_bytes() == payload
+    complete.assert_not_called()
 
 
+@pytest.mark.parametrize("adaptive", [False, True])
+def test_download_404_after_partial_data(cipher_signature, tmp_path, adaptive):
+    def interrupted():
+        yield b"012"
+        raise HTTPError("", 404, "Not Found", {}, None)
 
-@mock.patch(
-    "pytubefix.request.head", MagicMock(return_value={"content-length": "16384"})
-)
-@mock.patch(
-    "pytubefix.request.stream",
-    MagicMock(return_value=iter([random.getrandbits(8 * 1024).to_bytes(1024, "big")])),
-)
-@mock.patch("pytubefix.streams.target_directory", MagicMock(return_value="/"))
-def test_download_with_filename(cipher_signature):
-    with mock.patch("pytubefix.streams.open", mock.mock_open(), create=True):
-        stream = cipher_signature.streams[0]
-        file_path = stream.download(filename="cool name bro")
-        assert file_path == "/cool name bro"
-
-
-
-@mock.patch(
-    "pytubefix.request.head", MagicMock(return_value={"content-length": "16384"})
-)
-@mock.patch(
-    "pytubefix.request.stream",
-    MagicMock(return_value=iter([str(random.getrandbits(8 * 1024))])),
-)
-@mock.patch("pytubefix.streams.target_directory", MagicMock(return_value="/target"))
-@mock.patch("os.path.isfile", MagicMock(return_value=True))
-def test_download_with_existing(cipher_signature):
-    with mock.patch("pytubefix.streams.open", mock.mock_open(), create=True):
-        stream = cipher_signature.streams[0]
-        os.path.getsize = Mock(return_value=stream.filesize)
-        file_path = stream.download()
-        assert file_path == os.path.join(
-            "/target",
-            "YouTube Rewind 2019 For the Record  YouTubeRewind.3gpp"
-        )
-        assert not request.stream.called
+    stream = cipher_signature.streams.filter(adaptive=adaptive)[0]
+    complete = Mock()
+    cipher_signature.register_on_complete_callback(complete)
+    with mock.patch("pytubefix.request.stream", return_value=interrupted()), \
+            mock.patch("pytubefix.request.seq_stream") as segmented:
+        with pytest.raises(HTTPError) as exc:
+            stream.download(output_path=str(tmp_path))
+    assert exc.value.code == 404
+    segmented.assert_not_called()
+    complete.assert_not_called()
 
 
-@mock.patch(
-    "pytubefix.request.head", MagicMock(return_value={"content-length": "16384"})
-)
-@mock.patch(
-    "pytubefix.request.stream",
-    MagicMock(return_value=iter([str(random.getrandbits(8 * 1024))])),
-)
-@mock.patch("pytubefix.streams.target_directory", MagicMock(return_value="/target"))
-@mock.patch("os.path.isfile", MagicMock(return_value=True))
-def test_download_with_existing_no_skip(cipher_signature):
-    with mock.patch("pytubefix.streams.open", mock.mock_open(), create=True):
-        stream = cipher_signature.streams[0]
-        os.path.getsize = Mock(return_value=stream.filesize)
-        file_path = stream.download(skip_existing=False)
-        assert file_path == os.path.join(
-            "/target",
-            "YouTube Rewind 2019 For the Record  YouTubeRewind.3gpp"
-        )
-        assert request.stream.called
+def test_cancelled_download(download_stream, tmp_path):
+    cancel = Mock(side_effect=[False, True])
+    path = download_stream.download(output_path=str(tmp_path), interrupt_checker=cancel)
+    assert path is None
+    download_stream._monostate.on_complete.assert_not_called()
+
+
+def test_sabr_uses_its_own_progress_counter(download_stream, tmp_path):
+    download_stream.is_sabr = True
+    with mock.patch("pytubefix.streams.ServerAbrStream") as server:
+        def write_media():
+            server.call_args[1]["write_chunk"](b"0123456789", 0)
+
+        server.return_value.start.side_effect = write_media
+        path = download_stream.download(output_path=str(tmp_path))
+    assert (tmp_path / "sample.3gpp").read_bytes() == b"0123456789"
+    download_stream._monostate.on_complete.assert_called_once_with(
+        download_stream, path
+    )
+
+
+def test_download(download_stream, tmp_path):
+    path = download_stream.download(output_path=str(tmp_path))
+    assert path == str(tmp_path / "sample.3gpp")
+    assert (tmp_path / "sample.3gpp").read_bytes() == b"0123456789"
+
+
+def test_download_with_prefix(download_stream, tmp_path):
+    path = download_stream.download(
+        output_path=str(tmp_path), filename_prefix="prefix"
+    )
+    assert path == str(tmp_path / "prefixsample.3gpp")
+
+
+def test_download_with_filename(download_stream, tmp_path):
+    path = download_stream.download(
+        output_path=str(tmp_path), filename="cool name bro"
+    )
+    assert path == str(tmp_path / "cool name bro")
+
+
+@pytest.mark.parametrize("skip_existing", [True, False])
+def test_download_with_existing(download_stream, tmp_path, skip_existing):
+    existing = tmp_path / "sample.3gpp"
+    existing.write_bytes(b"XXXXXXXXXX")
+    path = download_stream.download(
+        output_path=str(tmp_path), skip_existing=skip_existing
+    )
+    assert path == str(existing)
+    assert request.stream.called == (not skip_existing)
+    assert existing.read_bytes() == (b"XXXXXXXXXX" if skip_existing else b"0123456789")
 
 
 def test_progressive_streams_return_includes_audio_track(cipher_signature):
@@ -219,43 +233,21 @@ def test_progressive_streams_return_includes_video_track(cipher_signature):
     assert stream.includes_video_track
 
 
-@mock.patch(
-    "pytubefix.request.head", MagicMock(return_value={"content-length": "16384"})
-)
-@mock.patch(
-    "pytubefix.request.stream",
-    MagicMock(return_value=iter([random.getrandbits(8 * 1024).to_bytes(1024, "big")])),
-)
-def test_on_progress_hook(cipher_signature):
-    callback_fn = mock.MagicMock()
-    cipher_signature.register_on_progress_callback(callback_fn)
-
-    with mock.patch("pytubefix.streams.open", mock.mock_open(), create=True):
-        stream = cipher_signature.streams[0]
-        stream.download()
-
-    assert callback_fn.called
-    args, _ = callback_fn.call_args
-    assert len(args) == 3
-    stream, _, _ = args
-    assert isinstance(stream, Stream)
+def test_on_progress_hook(download_stream, cipher_signature, tmp_path):
+    callback = Mock()
+    cipher_signature.register_on_progress_callback(callback)
+    download_stream.download(output_path=str(tmp_path))
+    assert callback.call_args_list == [
+        mock.call(download_stream, b"012", 7),
+        mock.call(download_stream, b"3456789", 0),
+    ]
 
 
-@mock.patch(
-    "pytubefix.request.head", MagicMock(return_value={"content-length": "16384"})
-)
-@mock.patch(
-    "pytubefix.request.stream",
-    MagicMock(return_value=iter([str(random.getrandbits(8 * 1024))])),
-)
-def test_on_complete_hook(cipher_signature):
-    callback_fn = mock.MagicMock()
-    cipher_signature.register_on_complete_callback(callback_fn)
-
-    with mock.patch("pytubefix.streams.open", mock.mock_open(), create=True):
-        stream = cipher_signature.streams[0]
-        stream.download()
-    assert callback_fn.called
+def test_on_complete_hook(download_stream, tmp_path):
+    path = download_stream.download(output_path=str(tmp_path))
+    download_stream._monostate.on_complete.assert_called_once_with(
+        download_stream, path
+    )
 
 
 def test_author(cipher_signature):
@@ -312,6 +304,7 @@ def test_repr_for_adaptive_streams(cipher_signature):
 
 def test_segmented_stream_on_404(cipher_signature):
     stream = cipher_signature.streams.filter(adaptive=True)[0]
+    stream._filesize = 0  # Exercise the segmented size lookup.
     with mock.patch('pytubefix.request.head') as mock_head:
         with mock.patch('pytubefix.request.urlopen') as mock_url_open:
             # Mock the responses to YouTube
@@ -353,6 +346,7 @@ def test_segmented_stream_on_404(cipher_signature):
             # Each response must be followed by None, to break iteration
             #  in the stream() function
             mock_url_open_object.read.side_effect = [
+                responses[0],  # seq_filesize reads the segment header first.
                 responses[0], None,
                 responses[1], None,
                 responses[2], None,
@@ -362,7 +356,7 @@ def test_segmented_stream_on_404(cipher_signature):
             # This handles the HEAD requests to get content-length
             mock_url_open_object.info.side_effect = [
                 HTTPError('', 404, 'Not Found', '', ''),
-                *response_headers
+                *[{"Content-Length": str(len(r))} for r in responses],
             ]
 
             mock_url_open.return_value = mock_url_open_object
@@ -371,13 +365,11 @@ def test_segmented_stream_on_404(cipher_signature):
                 file_handle = mock_open.return_value.__enter__.return_value
 
                 fp = stream.download()
-                full_content = b''
-                for call in file_handle.write.call_args_list:
-                    args, kwargs = call
-                    full_content += b''.join(args)
-
-
+                full_content = b"".join(
+                    args[0] for args, _ in file_handle.write.call_args_list
+                )
                 mock_open.assert_called_once_with(fp, 'wb')
+                assert full_content == joined_responses
 
 
 def test_segmented_only_catches_404(cipher_signature):
