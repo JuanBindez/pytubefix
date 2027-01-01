@@ -14,7 +14,7 @@ import sys
 
 from datetime import datetime, timezone
 from typing import BinaryIO, Dict, Optional, Tuple, Iterator, Callable
-from urllib.error import HTTPError
+from urllib.error import ContentTooShortError, HTTPError
 from urllib.parse import parse_qs
 from pathlib import Path
 
@@ -348,6 +348,7 @@ class Stream:
 
         Raises:
             HTTPError: Raised if there is an error with the HTTP request during the download process.
+            ContentTooShortError: A non-SABR download ended before its advertised size.
 
         Note:
             - The `skip_existing` flag avoids redownloading if the file already exists in the target location.
@@ -384,8 +385,9 @@ class Stream:
             self.on_complete(file_path)
             return file_path
 
-        bytes_remaining = self.filesize
-        logger.debug(f'downloading ({self.filesize} total bytes) file to {file_path}')
+        expected_size = self.filesize
+        bytes_remaining = expected_size
+        logger.debug(f'downloading ({expected_size} total bytes) file to {file_path}')
 
         def write_chunk(chunk_, bytes_remaining_):
             # send to the on_progress callback.
@@ -410,10 +412,14 @@ class Stream:
                     logger.debug('This stream is SABR. Starting ServerAbrStream')
                     ServerAbrStream(stream=self, write_chunk=write_chunk, monostate=self._monostate).start()
 
-            except HTTPError as e:
-                if e.code != 404:
+            except (HTTPError, StopIteration) as exc:
+                # Only retry a segmented stream before writing any data.
+                if bytes_remaining != expected_size:
                     raise
-            except StopIteration:
+                if isinstance(exc, HTTPError) and (
+                    exc.code != 404 or not self.is_adaptive or self.is_sabr
+                ):
+                    raise
                 if not self.is_sabr:
                     # Some adaptive streams need to be requested with sequence numbers
                     for chunk in request.seq_stream(
@@ -430,6 +436,13 @@ class Stream:
                 else:
                     logger.debug('This stream is SABR. Starting ServerAbrStream')
                     ServerAbrStream(stream=self, write_chunk=write_chunk, monostate=self._monostate).start()
+
+            # SABR writes through its own callback without updating this counter.
+            if not self.is_sabr and bytes_remaining > 0:
+                received = expected_size - bytes_remaining
+                raise ContentTooShortError(
+                    f"Received {received} of {expected_size} bytes", file_path
+                )
 
             self.on_complete(file_path)
             return file_path
