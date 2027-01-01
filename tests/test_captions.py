@@ -215,3 +215,23 @@ This is my outfit!
 '''
 
     assert clean_text(caption.generate_srt_captions()) == clean_text(expected_output)
+
+
+@mock.patch("pytubefix.captions.request")
+def test_generate_txt_captions_keeps_numeric_captions(request):
+    request.get.return_value = (
+        '<transcript>'
+        '<text start="0" dur="0.9">Counting down</text>'
+        '<text start="1" dur="0.9">10</text>'
+        '<text start="2" dur="0.9">nine</text>'
+        '<text start="3" dur="0.9">10:30:00 is the time</text>'
+        '<text start="4" dur="0.9">2027</text>'
+        '</transcript>'
+    )
+    caption = Caption(
+        {"url": "url1", "name": {"simpleText": "name1"}, "languageCode": "en", "vssId": ".en"}
+    )
+
+    assert caption.generate_txt_captions() == (
+        "Counting down 10 nine 10:30:00 is the time 2027"
+    )

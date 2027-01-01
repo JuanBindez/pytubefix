@@ -68,15 +68,12 @@ class Caption:
         Takes the "SubRip Subtitle" format captions and converts them into text
         """
         srt_captions = self.generate_srt_captions()
-        lines = srt_captions.splitlines()
-        text = ''
-        for line in lines:
-            if re.search('^[0-9]+$', line) is None and \
-               re.search('^[0-9]{2}:[0-9]{2}:[0-9]{2}', line) is None and \
-               re.search('^$', line) is None:
-                text += ' ' + line.strip()
-            text = text.lstrip()  
-        return text.strip()
+        # Match the counter and timing lines together, so that a caption that is
+        # only a number is not mistaken for a counter.
+        text = re.sub(
+            r'^[0-9]+\n[0-9:,]+ --> [0-9:,]+$', '', srt_captions, flags=re.MULTILINE
+        )
+        return ' '.join(line.strip() for line in text.splitlines() if line.strip())
 
     def save_captions(self, filename: str):
         """Generate and save "SubRip Subtitle" captions to a text file.
