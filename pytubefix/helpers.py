@@ -48,17 +48,36 @@ class DeferredGeneratorList:
         if not isinstance(key, (int, slice)):
             raise TypeError('Key must be either a slice or int.')
 
-        # Convert int keys to slice
-        key_slice = key
+        if isinstance(key, slice) and key.step == 0:
+            raise ValueError('slice step cannot be zero')
+
+        # A negative index, an open-ended slice, or a slice that counts
+        # from the end can only be answered once every element is known.
         if isinstance(key, int):
+            if key < 0:
+                self.generate_all()
+                return self._elements[key]
             key_slice = slice(key, key + 1, 1)
+        elif (
+            key.stop is None
+            or key.stop < 0
+            or (key.start is not None and key.start < 0)
+            or (key.step is not None and key.step < 0)
+        ):
+            self.generate_all()
+            return self._elements[key]
+        else:
+            key_slice = key
 
         # Generate all elements up to the final item
         while len(self._elements) < key_slice.stop:
             try:
                 next_item = next(self.gen)
             except StopIteration:
-                # If we can't find enough elements for the slice, raise an IndexError
+                if isinstance(key, slice):
+                    # Slicing past the end returns what there is, like a list.
+                    break
+                # If we can't find enough elements for the index, raise an IndexError
                 raise IndexError
             else:
                 self._elements.append(next_item)
