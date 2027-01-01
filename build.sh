@@ -3,22 +3,15 @@
 set -e
 
 VERSION=11
-MINOR=5
-PATCH=0
-EXTRAVERSION=""
-COMMIT="(#700 #701 #702)
+MINOR=6
+PATCH=
+EXTRAVERSION="-rc1"
+COMMIT="(#706 #709 #710 #712 #713)
 
-Fixes: #595
-Tested-by: Ustay-coder <80252149+Ustay-coder@users.noreply.github.com>
 
-Fixes: #699
-Tested-by: okazaky <97522767+okazaky@users.noreply.github.com>
-
-Fixes: #655
-Tested-by: Mark Colley <39366189+M-Colley@users.noreply.github.com>
 "
 
-BRANCH="main"
+BRANCH="dev"
 
 if [[ -z $PATCH ]]; then
     PATCH=""
