@@ -11,6 +11,10 @@ def test_float_to_srt_time_format():
         {"url": "url1", "name": {"simpleText": "name1"}, "languageCode": "en", "vssId": ".en"}
     )
     assert caption1.float_to_srt_time_format(3.89) == "00:00:03,890"
+    assert caption1.float_to_srt_time_format(3.9999) == "00:00:04,000"
+    assert caption1.float_to_srt_time_format(59.9999) == "00:01:00,000"
+    assert caption1.float_to_srt_time_format(3599.9999) == "01:00:00,000"
+    assert caption1.float_to_srt_time_format(86399.9999) == "24:00:00,000"
 
 
 def test_caption_query_sequence():
